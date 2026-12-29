@@ -76,6 +76,7 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     func applicationDidBecomeActive(_ notification: Notification) {
         loginStatus = loginService.status
+        store.purgeExpiredTrash()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -128,7 +129,7 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     func showMiniEditor(for id: UUID) {
-        guard let note = store.notes.first(where: { $0.id == id }) else { return }
+        guard let note = store.editableNote(id) else { return }
         if let existingWindow = miniWindows[id] {
             present(existingWindow)
             return
@@ -298,7 +299,7 @@ private struct MiniEditorView: View {
     @State private var showsContentsSheet = false
     @State private var librarySearch: NoteLibrarySearchMode?
 
-    private var note: Note? { store.notes.first { $0.id == noteID } }
+    private var note: Note? { store.editableNote(noteID) }
 
     var body: some View {
         Group {
@@ -316,7 +317,7 @@ private struct MiniEditorView: View {
         .tint(preferences.theme.palette.accent)
         .preferredColorScheme(preferences.theme.colorScheme)
         .sheet(item: $librarySearch) { mode in
-            NoteLibrarySearchView(notes: store.notes, mode: mode, palette: preferences.theme.palette) { note, query in
+            NoteLibrarySearchView(notes: store.activeNotes, mode: mode, palette: preferences.theme.palette) { note, query in
                 DispatchQueue.main.async { openSearchResult(note, query) }
             }
         }

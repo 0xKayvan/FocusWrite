@@ -63,11 +63,14 @@ struct NoteFindRequest: Equatable {
 @MainActor
 @Observable
 final class NotesStore {
+    private static let trashRetention: TimeInterval = 30 * 24 * 60 * 60
+
     private(set) var notes: [Note] = []
     private(set) var isSaving = false
     private(set) var loadError: String?
     private(set) var organizationLoadError: String?
     private(set) var saveError: String?
+    private(set) var trashCleanupError: String?
     private(set) var headingRequest: NoteHeadingRequest?
     private(set) var findRequest: NoteFindRequest?
     private(set) var scope: NoteScope = .all
@@ -83,6 +86,10 @@ final class NotesStore {
 
     var visibleNotes: [Note] {
         notes.filter { includes($0.id) }
+    }
+
+    var activeNotes: [Note] {
+        notes.filter { status(for: $0.id) == .active }
     }
 
     var folders: [NoteFolder] {
@@ -102,7 +109,7 @@ final class NotesStore {
 
     var tagTree: [NoteTagBranch] {
         var seen = Set<NoteTag>()
-        let tags = notes.flatMap { self.tags(for: $0.id) }.filter { seen.insert($0).inserted }
+        let tags = activeNotes.flatMap { self.tags(for: $0.id) }.filter { seen.insert($0).inserted }
         return NoteTagBranch.tree(for: tags)
     }
 
@@ -112,6 +119,8 @@ final class NotesStore {
         case .unfiled: "Unfiled"
         case .folder(let id): folders.first { $0.id == id }?.name ?? "Folder"
         case .tag(let tag): tag.label
+        case .archive: "Archive"
+        case .trash: "Trash"
         }
     }
 
@@ -120,6 +129,7 @@ final class NotesStore {
     private var pending: Set<UUID> = []
     private var organizationNeedsSave = false
     private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var trashCleanupTask: Task<Void, Never>?
 
     private var hasCreatedWelcomeNote: Bool {
         get { defaults.bool(forKey: "hasCreatedWelcomeNote") }
@@ -133,8 +143,14 @@ final class NotesStore {
             .appending(path: "Notes", directoryHint: .isDirectory)
         loadNotes()
         loadOrganization()
+        purgeExpiredTrash()
+        let savedSelection = defaults.string(forKey: "selectedNote").flatMap(UUID.init(uuidString:))
+        let active = activeNotes
+        selectedID = active.first { $0.id == savedSelection }?.id ?? active.first?.id
         createWelcomeNoteIfNeeded()
     }
+
+    deinit { trashCleanupTask?.cancel() }
 
     private func createWelcomeNoteIfNeeded() {
         guard !hasCreatedWelcomeNote else { return }
@@ -147,7 +163,13 @@ final class NotesStore {
 
     func select(_ id: UUID) {
         guard notes.contains(where: { $0.id == id }) else { return }
-        if !includes(id) { scope = .all }
+        if !includes(id) {
+            switch status(for: id) {
+            case .active: scope = .all
+            case .archived: scope = .archive
+            case .trashed: scope = .trash
+            }
+        }
         changeSelection(to: id)
     }
 
@@ -167,6 +189,7 @@ final class NotesStore {
     }
 
     func openSearchResult(_ note: Note, query: String?) {
+        guard activeNotes.contains(where: { $0.id == note.id }) else { return }
         select(note.id)
         findRequest = query.map { NoteFindRequest(noteID: note.id, query: $0) }
     }
@@ -174,8 +197,9 @@ final class NotesStore {
     @discardableResult
     func openNoteLink(_ file: String, heading: String?) -> Bool {
         let title = (file as NSString).deletingPathExtension
-        guard let note = notes.first(where: { $0.fileName.localizedCaseInsensitiveCompare(file) == .orderedSame }) ??
-            notes.first(where: { $0.title.localizedCaseInsensitiveCompare(title) == .orderedSame }) else { return false }
+        let available = notes.filter { status(for: $0.id).deletedAt == nil }
+        guard let note = available.first(where: { $0.fileName.localizedCaseInsensitiveCompare(file) == .orderedSame }) ??
+            available.first(where: { $0.title.localizedCaseInsensitiveCompare(title) == .orderedSame }) else { return false }
         select(note.id)
         headingRequest = heading.map { NoteHeadingRequest(noteID: note.id, heading: $0) }
         return true
@@ -203,6 +227,8 @@ final class NotesStore {
             case .tag(let tag):
                 organization.tags[id] = [tag]
                 organizationNeedsSave = true
+            case .archive, .trash:
+                scope = .all
             case .all, .unfiled:
                 break
             }
@@ -218,7 +244,8 @@ final class NotesStore {
     }
 
     func updateText(_ text: String, for id: UUID) {
-        guard let index = notes.firstIndex(where: { $0.id == id }),
+        guard status(for: id).deletedAt == nil,
+              let index = notes.firstIndex(where: { $0.id == id }),
               notes[index].text != text else { return }
 
         notes[index].text = text
@@ -255,7 +282,7 @@ final class NotesStore {
                 if note.id == WelcomeNote.id { hasCreatedWelcomeNote = true }
             }
             if organizationNeedsSave {
-                try JSONEncoder().encode(organization).write(to: organizationURL, options: .atomic)
+                try writeOrganization(organization)
                 organizationNeedsSave = false
             }
         } catch {
@@ -264,40 +291,144 @@ final class NotesStore {
         isSaving = false
     }
 
+    func status(for id: UUID) -> NoteStatus {
+        organization.statuses?[id] ?? .active
+    }
+
+    func editableNote(_ id: UUID) -> Note? {
+        guard status(for: id).deletedAt == nil else { return nil }
+        return notes.first { $0.id == id }
+    }
+
+    func trashExpirationDate(for id: UUID) -> Date? {
+        status(for: id).deletedAt?.addingTimeInterval(Self.trashRetention)
+    }
+
+    func archiveNote(_ id: UUID, sort: NoteListSort? = nil) throws {
+        guard status(for: id) == .active else { return }
+        try changeStatus(of: id, to: .archived, sort: sort)
+    }
+
     func deleteNote(_ id: UUID, sort: NoteListSort? = nil) throws {
-        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        let previous = status(for: id)
+        guard previous.deletedAt == nil else { return }
+        try changeStatus(of: id, to: .trashed(deletedAt: .now, wasArchived: previous == .archived), sort: sort)
+    }
 
-        let url = fileURL(for: notes[index])
-        if FileManager.default.fileExists(atPath: url.path) {
-            #if os(macOS)
-            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
-            #else
-            try FileManager.default.removeItem(at: url)
-            #endif
+    func restoreNote(_ id: UUID, sort: NoteListSort? = nil) throws {
+        switch status(for: id) {
+        case .active:
+            return
+        case .archived:
+            try changeStatus(of: id, to: .active, sort: sort)
+        case .trashed(let deletedAt, let wasArchived):
+            guard deletedAt.addingTimeInterval(Self.trashRetention) > .now else {
+                purgeExpiredTrash()
+                throw NoteOrganizationError.trashExpired
+            }
+            try changeStatus(of: id, to: wasArchived ? .archived : .active, sort: sort)
         }
+    }
 
-        if id == WelcomeNote.id { hasCreatedWelcomeNote = true }
+    private func changeStatus(of id: UUID, to status: NoteStatus, sort: NoteListSort?) throws {
+        guard notes.contains(where: { $0.id == id }) else { return }
+        guard organizationLoadError == nil else { throw NoteOrganizationError.unavailable }
+
+        saveNow()
+        guard !pending.contains(id) else { throw NoteOrganizationError.noteNotSaved }
         let visible = visibleNotes
         let visibleIndex = (sort?.sorted(visible) ?? visible).firstIndex { $0.id == id }
-        pending.remove(id)
-        notes.remove(at: index)
-        let hadPlacement = organization.placements.removeValue(forKey: id) != nil
-        let hadTags = organization.tags.removeValue(forKey: id) != nil
-        organizationNeedsSave = organizationNeedsSave || hadPlacement || hadTags
+        var updated = organization
+        updated.setStatus(status, for: id)
+        try writeOrganization(updated)
+        organization = updated
+        organizationNeedsSave = false
+        repairSelection(at: visibleIndex, sort: sort)
+        purgeExpiredTrash()
+    }
+
+    func purgeExpiredTrash(now: Date = .now) {
+        guard organizationLoadError == nil else { return }
+        let cutoff = now.addingTimeInterval(-Self.trashRetention)
+        let expired = (organization.statuses ?? [:]).compactMap { id, status in
+            status.deletedAt.flatMap { $0 <= cutoff ? id : nil }
+        }
+        do {
+            try removeTrashedNotes(expired)
+            trashCleanupError = nil
+        } catch {
+            trashCleanupError = error.localizedDescription
+        }
+        scheduleTrashCleanup(after: now)
+    }
+
+    func permanentlyDeleteNotes(_ ids: [UUID], sort: NoteListSort? = nil) throws {
+        defer { purgeExpiredTrash() }
+        try removeTrashedNotes(ids, sort: sort)
+    }
+
+    private func removeTrashedNotes(_ ids: [UUID], sort: NoteListSort? = nil) throws {
+        guard organizationLoadError == nil else { throw NoteOrganizationError.unavailable }
+        let trashed = ids.filter { status(for: $0).deletedAt != nil }
+        guard !trashed.isEmpty else { return }
+
+        let visible = visibleNotes
+        let visibleIndex = (sort?.sorted(visible) ?? visible).firstIndex { $0.id == selectedID }
+        var removed: Set<UUID> = []
+        var firstError: Error?
+        for id in trashed {
+            if let note = notes.first(where: { $0.id == id }) {
+                do {
+                    let url = fileURL(for: note)
+                    guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                        throw CocoaError(.fileWriteUnknown)
+                    }
+                    try FileManager.default.removeItem(at: url)
+                } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+                    // The file was already removed.
+                } catch {
+                    firstError = firstError ?? error
+                    continue
+                }
+            } else if loadError != nil {
+                continue
+            }
+            organization.setStatus(.active, for: id)
+            organization.placements.removeValue(forKey: id)
+            organization.tags.removeValue(forKey: id)
+            removed.insert(id)
+        }
+        if !removed.isEmpty {
+            notes.removeAll { removed.contains($0.id) }
+            pending.subtract(removed)
+            repairSelection(at: visibleIndex, sort: sort)
+            saveOrganization()
+        }
+        if let firstError { throw firstError }
+    }
+
+    private func scheduleTrashCleanup(after purgeDate: Date) {
+        trashCleanupTask?.cancel()
+        trashCleanupTask = nil
+        let expirations = (organization.statuses ?? [:]).values.compactMap {
+            $0.deletedAt?.addingTimeInterval(Self.trashRetention)
+        }
+        guard let next = expirations.filter({ $0 > purgeDate }).min() else { return }
+        trashCleanupTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow))) }
+            catch { return }
+            self?.purgeExpiredTrash()
+        }
+    }
+
+    private func repairSelection(at index: Int? = nil, sort: NoteListSort? = nil) {
         resetUnusedTagScope()
-        if selectedID == id {
-            let visible = visibleNotes
-            let remaining = sort?.sorted(visible) ?? visible
-            headingRequest = nil
-            findRequest = nil
-            selectedID = remaining.isEmpty ? nil : remaining[min(visibleIndex ?? 0, remaining.count - 1)].id
-        }
-        if organizationNeedsSave {
-            saveNow()
-        } else if pending.isEmpty {
-            saveError = nil
-            isSaving = false
-        }
+        let visible = visibleNotes
+        guard let selectedID, !visible.contains(where: { $0.id == selectedID }) else { return }
+        let remaining = sort?.sorted(visible) ?? visible
+        headingRequest = nil
+        findRequest = nil
+        self.selectedID = remaining.isEmpty ? nil : remaining[min(index ?? 0, remaining.count - 1)].id
     }
 
     func folderID(for id: UUID) -> UUID? {
@@ -344,6 +475,7 @@ final class NotesStore {
 
     func moveNote(_ id: UUID, to folder: UUID?) {
         guard organizationLoadError == nil, notes.contains(where: { $0.id == id }),
+              status(for: id) == .active,
               folder == nil || organization.folders.contains(where: { $0.id == folder }),
               folderID(for: id) != folder else { return }
         organization.placements[id] = folder
@@ -353,7 +485,7 @@ final class NotesStore {
 
     func setTags(_ tags: [NoteTag], for id: UUID) throws {
         guard organizationLoadError == nil else { throw NoteOrganizationError.unavailable }
-        guard notes.contains(where: { $0.id == id }) else { return }
+        guard status(for: id) == .active, notes.contains(where: { $0.id == id }) else { return }
         var seen = Set<NoteTag>()
         let unique = tags.filter { seen.insert($0).inserted }
         guard unique.map(\.path) != self.tags(for: id).map(\.path) else { return }
@@ -364,11 +496,12 @@ final class NotesStore {
     }
 
     private func includes(_ id: UUID) -> Bool {
-        switch scope {
-        case .all: true
-        case .unfiled: folderID(for: id) == nil
-        case .folder(let folder): folderID(for: id) == folder
-        case .tag(let tag): tags(for: id).contains(where: tag.includes)
+        switch (scope, status(for: id)) {
+        case (.all, .active), (.archive, .archived), (.trash, .trashed): true
+        case (.unfiled, .active): folderID(for: id) == nil
+        case (.folder(let folder), .active): folderID(for: id) == folder
+        case (.tag(let tag), .active): tags(for: id).contains(where: tag.includes)
+        default: false
         }
     }
 
@@ -395,6 +528,10 @@ final class NotesStore {
         directory.appending(path: ".organization.json")
     }
 
+    private func writeOrganization(_ organization: NoteOrganization) throws {
+        try JSONEncoder().encode(organization).write(to: organizationURL, options: .atomic)
+    }
+
     private func loadOrganization() {
         guard FileManager.default.fileExists(atPath: organizationURL.path) else { return }
         do {
@@ -405,7 +542,6 @@ final class NotesStore {
     }
 
     private func loadNotes() {
-        let savedSelection = defaults.string(forKey: "selectedNote").flatMap(UUID.init(uuidString:))
         do {
             let manager = FileManager.default
             let keys: Set<URLResourceKey> = [.creationDateKey, .contentModificationDateKey, .isRegularFileKey]
@@ -440,7 +576,6 @@ final class NotesStore {
         notes.sort {
             $0.modified == $1.modified ? $0.id.uuidString < $1.id.uuidString : $0.modified > $1.modified
         }
-        selectedID = notes.first { $0.id == savedSelection }?.id ?? notes.first?.id
     }
 
     private func fileURL(for note: Note) -> URL {

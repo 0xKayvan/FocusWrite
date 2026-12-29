@@ -68,24 +68,46 @@ struct NoteTagBranch: Identifiable {
 }
 
 enum NoteScope: Equatable {
-    case all, unfiled, folder(UUID), tag(NoteTag)
+    case all, unfiled, folder(UUID), tag(NoteTag), archive, trash
+}
+
+enum NoteStatus: Codable, Equatable {
+    case active, archived
+    case trashed(deletedAt: Date, wasArchived: Bool)
+
+    var deletedAt: Date? {
+        guard case .trashed(let date, _) = self else { return nil }
+        return date
+    }
 }
 
 struct NoteOrganization: Codable {
     var folders: [NoteFolder] = []
     var placements: [UUID: UUID] = [:]
     var tags: [UUID: [NoteTag]] = [:]
+    var statuses: [UUID: NoteStatus]?
+
+    mutating func setStatus(_ status: NoteStatus, for id: UUID) {
+        if status == .active {
+            statuses?.removeValue(forKey: id)
+        } else {
+            if statuses == nil { statuses = [:] }
+            statuses?[id] = status
+        }
+    }
 }
 
 enum NoteOrganizationError: LocalizedError {
-    case emptyFolderName, duplicateFolderName, missingParent, unavailable
+    case emptyFolderName, duplicateFolderName, missingParent, unavailable, noteNotSaved, trashExpired
 
     var errorDescription: String? {
         switch self {
         case .emptyFolderName: "Enter a folder name."
         case .duplicateFolderName: "A folder with that name already exists here."
         case .missingParent: "The parent folder is no longer available."
-        case .unavailable: "FocusWrite couldn’t open the folders and tags for this library."
+        case .unavailable: "FocusWrite couldn’t open the organization data for this library."
+        case .noteNotSaved: "FocusWrite couldn’t save the latest changes to this note. Try saving again before moving it."
+        case .trashExpired: "This note’s 30 days in Trash have expired."
         }
     }
 }

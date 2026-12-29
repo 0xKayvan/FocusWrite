@@ -53,6 +53,11 @@ struct NoteBrowserSections: View {
                     }
                 }
             }
+
+            Rectangle().fill(palette.rule).frame(height: 1)
+                .padding(.vertical, 6)
+            scopeButton("Archive", icon: "archivebox", scope: .archive)
+            scopeButton("Trash", icon: "trash", scope: .trash)
         }
         .sheet(item: $folderEditor) { request in
             FolderNameEditor(folder: request.folder, parent: request.parent, palette: palette) { name in

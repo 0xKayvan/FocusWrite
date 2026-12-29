@@ -8,8 +8,8 @@ struct WorkspaceView: View {
     var openMiniEditor: ((UUID) -> Void)?
     #endif
 
-    @State private var deleteCandidate: Note?
-    @State private var deletionError: String?
+    @State private var noteRemoval: NoteRemoval?
+    @State private var noteActionError: String?
     @State private var browserSheet: BrowserSheet?
     @State private var browserPath: [BrowserPage] = []
     @State private var showsContentsSheet = false
@@ -51,6 +51,31 @@ struct WorkspaceView: View {
         case notes
     }
 
+    private enum NoteRemoval {
+        case moveToTrash(Note)
+        case permanentlyDelete(Note)
+        case emptyTrash([UUID])
+
+        var title: String {
+            switch self {
+            case .moveToTrash: "Move to Trash"
+            case .permanentlyDelete: "Delete Permanently"
+            case .emptyTrash: "Empty Trash"
+            }
+        }
+
+        var message: Text {
+            switch self {
+            case .moveToTrash(let note):
+                Text("“\(note.title)” will be permanently deleted after 30 days in Trash.")
+            case .permanentlyDelete(let note):
+                Text("“\(note.title)” will be permanently deleted.")
+            case .emptyTrash:
+                Text("Every note currently in Trash will be permanently deleted.")
+            }
+        }
+    }
+
     private let libraryWidth: CGFloat = 182
     private let noteListWidth: CGFloat = 224
     private let dividerWidth: CGFloat = 1
@@ -69,6 +94,10 @@ struct WorkspaceView: View {
     }
 
     var body: some View {
+        noteActionAlerts(for: workspace, isActive: browserSheet == nil)
+    }
+
+    private var workspace: some View {
         GeometryReader { geometry in
             let layout = browserLayout(for: geometry.size.width)
             let showsLibrary = preferences.showsLibrarySidebar && layout == .columns
@@ -91,13 +120,14 @@ struct WorkspaceView: View {
 
                 VStack(spacing: 0) {
                     toolbar(layout: layout, showsLibrary: showsLibrary, showsNotes: showsNotes, usesInlineContents: usesInlineContents)
-                    if let id = store.selectedID {
+                    if let id = store.selectedID, store.status(for: id) == .active {
                         let tags = store.tags(for: id)
                         if !tags.isEmpty {
                             NoteTagStrip(tags: tags, palette: palette) { tag in browseTag(tag, layout: layout) }
                         }
                     }
                     editor(usesInlineContents: usesInlineContents)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     statusBar
                 }
                 .background(palette.paper)
@@ -120,7 +150,7 @@ struct WorkspaceView: View {
         }
         #endif
         .sheet(item: $browserSheet, onDismiss: browserDidDismiss) { sheet in
-            browser(sheet)
+            noteActionAlerts(for: browser(sheet))
                 .foregroundStyle(palette.ink)
                 .tint(palette.accent)
         }
@@ -133,12 +163,15 @@ struct WorkspaceView: View {
             NoteTagEditor(store: store, note: note, palette: palette)
         }
         .sheet(item: $librarySearch, onDismiss: openPendingSearchResult) { mode in
-            NoteLibrarySearchView(notes: store.notes, mode: mode, palette: palette) { note, query in
+            NoteLibrarySearchView(notes: store.activeNotes, mode: mode, palette: palette) { note, query in
                 pendingSearchResult = (note, query)
             }
         }
         .preferredColorScheme(preferences.theme.colorScheme)
         .onChange(of: scenePhase) { _, phase in
+            #if os(iOS)
+            if phase == .active { store.purgeExpiredTrash() }
+            #endif
             if phase != .active { store.saveNow() }
         }
         .onChange(of: store.selectedID) { _, _ in
@@ -218,7 +251,7 @@ struct WorkspaceView: View {
                     .help(store.scopeTitle)
                 Spacer(minLength: 0)
                 noteListOptions
-                newNoteButton
+                noteListAction
             }
             .padding(.horizontal, 12)
             .frame(height: 52)
@@ -237,7 +270,7 @@ struct WorkspaceView: View {
                 LazyVStack(alignment: .leading, spacing: 3) {
                     let notes = preferences.noteListSort.sorted(store.visibleNotes)
                     if notes.isEmpty {
-                        Text("No notes")
+                        Text(emptyScopeMessage)
                             .font(.subheadline)
                             .foregroundStyle(palette.secondary)
                             .padding(8)
@@ -256,28 +289,50 @@ struct WorkspaceView: View {
                 if let id = store.selectedID { proxy.scrollTo(id) }
             }
         }
-        .alert(deleteAction + "?", isPresented: Binding(
-            get: { deleteCandidate != nil },
-            set: { if !$0 { deleteCandidate = nil } }
-        ), presenting: deleteCandidate) { note in
-            Button(deleteAction, role: .destructive) {
-                do {
-                    try store.deleteNote(note.id, sort: preferences.noteListSort)
-                } catch {
-                    deletionError = error.localizedDescription
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { note in
-            Text(note.title)
+    }
+
+    private var emptyScopeMessage: String {
+        switch store.scope {
+        case .archive: "No archived notes"
+        case .trash: "Trash is empty"
+        default: "No notes"
         }
-        .alert("Couldn’t Delete Note", isPresented: Binding(
-            get: { deletionError != nil },
-            set: { if !$0 { deletionError = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(deletionError ?? "")
+    }
+
+    private func noteActionAlerts(for content: some View, isActive: Bool = true) -> some View {
+        content
+            .alert((noteRemoval?.title ?? "Delete Note") + "?", isPresented: Binding(
+                get: { isActive && noteRemoval != nil },
+                set: { if isActive, !$0 { noteRemoval = nil } }
+            ), presenting: noteRemoval) { removal in
+                Button(removal.title, role: .destructive) { confirmRemoval(removal) }
+                Button("Cancel", role: .cancel) {}
+            } message: { removal in
+                removal.message
+            }
+            .alert("Couldn’t Update Note", isPresented: Binding(
+                get: { isActive && noteActionError != nil },
+                set: { if isActive, !$0 { noteActionError = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(noteActionError ?? "")
+            }
+    }
+
+    private func performNoteAction(_ action: () throws -> Void) {
+        do { try action() }
+        catch { noteActionError = error.localizedDescription }
+    }
+
+    private func confirmRemoval(_ removal: NoteRemoval) {
+        let sort = preferences.noteListSort
+        performNoteAction {
+            switch removal {
+            case .moveToTrash(let note): try store.deleteNote(note.id, sort: sort)
+            case .permanentlyDelete(let note): try store.permanentlyDeleteNotes([note.id], sort: sort)
+            case .emptyTrash(let ids): try store.permanentlyDeleteNotes(ids, sort: sort)
+            }
         }
     }
 
@@ -314,6 +369,17 @@ struct WorkspaceView: View {
         toolButton("New Note", icon: "plus") {
             store.createNote()
             browserSheet = nil
+        }
+    }
+
+    @ViewBuilder private var noteListAction: some View {
+        if store.scope == .trash {
+            toolButton("Empty Trash", icon: "trash") {
+                noteRemoval = .emptyTrash(store.visibleNotes.map(\.id))
+            }
+            .disabled(store.visibleNotes.isEmpty)
+        } else {
+            newNoteButton
         }
     }
 
@@ -354,7 +420,7 @@ struct WorkspaceView: View {
                         .toolbar {
                             ToolbarItemGroup(placement: .primaryAction) {
                                 noteListOptions
-                                newNoteButton
+                                noteListAction
                                 closeBrowserButton
                             }
                         }
@@ -371,20 +437,13 @@ struct WorkspaceView: View {
             .keyboardShortcut(.cancelAction)
     }
 
-    private var deleteAction: String {
-        #if os(macOS)
-        "Move to Trash"
-        #else
-        "Delete Note"
-        #endif
-    }
-
     private func noteRow(_ note: Note) -> some View {
         let isSelected = note.id == store.selectedID
-        let tags = store.tags(for: note.id)
+        let status = store.status(for: note.id)
+        let tags = status == .active ? store.tags(for: note.id) : []
         return Button {
             #if os(macOS)
-            if let openMiniEditor, let event = NSApp.currentEvent,
+            if status.deletedAt == nil, let openMiniEditor, let event = NSApp.currentEvent,
                event.type == .leftMouseUp, event.clickCount == 2 {
                 openMiniEditor(note.id)
                 return
@@ -429,7 +488,7 @@ struct WorkspaceView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 noteTitle(note, isSelected: isSelected)
-                Text(note.modified, format: .dateTime.month(.abbreviated).day().year())
+                noteDate(note)
                     .font(.system(size: 11))
                     .foregroundStyle(palette.secondary)
                 if !tags.isEmpty {
@@ -450,30 +509,57 @@ struct WorkspaceView: View {
         }
     }
 
+    private func noteDate(_ note: Note) -> Text {
+        if let expiration = store.trashExpirationDate(for: note.id) {
+            Text("Deletes \(expiration, format: .dateTime.month(.abbreviated).day())")
+        } else {
+            Text(note.modified, format: .dateTime.month(.abbreviated).day().year())
+        }
+    }
+
     @ViewBuilder private func noteActions(_ note: Note) -> some View {
-        #if os(macOS)
-        if let openMiniEditor {
-            Button("Mini Editor", systemImage: "macwindow") { openMiniEditor(note.id) }
-            Divider()
-        }
-        #endif
-        if store.organizationLoadError == nil {
-            Menu("Move to Folder", systemImage: "folder") {
-                Button("Unfiled", systemImage: store.folderID(for: note.id) == nil ? "checkmark" : "tray") {
-                    store.moveNote(note.id, to: nil)
-                }
-                ForEach(store.folders) { folder in
-                    Button(store.folderPath(for: folder), systemImage: store.folderID(for: note.id) == folder.id ? "checkmark" : "folder") {
-                        store.moveNote(note.id, to: folder.id)
-                    }
-                }
+        let status = store.status(for: note.id)
+        if status.deletedAt != nil {
+            Button("Restore Note", systemImage: "arrow.uturn.backward") { restore(note) }
+            Button("Delete Permanently…", systemImage: "trash", role: .destructive) {
+                noteRemoval = .permanentlyDelete(note)
             }
-            Button("Edit Tags…", systemImage: "tag") { editTags(note) }
-            Divider()
+        } else {
+            #if os(macOS)
+            if let openMiniEditor {
+                Button("Mini Editor", systemImage: "macwindow") { openMiniEditor(note.id) }
+                Divider()
+            }
+            #endif
+            if status == .active {
+                if store.organizationLoadError == nil {
+                    Menu("Move to Folder", systemImage: "folder") {
+                        Button("Unfiled", systemImage: store.folderID(for: note.id) == nil ? "checkmark" : "tray") {
+                            store.moveNote(note.id, to: nil)
+                        }
+                        ForEach(store.folders) { folder in
+                            Button(store.folderPath(for: folder), systemImage: store.folderID(for: note.id) == folder.id ? "checkmark" : "folder") {
+                                store.moveNote(note.id, to: folder.id)
+                            }
+                        }
+                    }
+                    Button("Edit Tags…", systemImage: "tag") { editTags(note) }
+                    Divider()
+                }
+                Button("Archive Note", systemImage: "archivebox") {
+                    performNoteAction { try store.archiveNote(note.id, sort: preferences.noteListSort) }
+                }
+            } else {
+                Button("Unarchive Note", systemImage: "arrow.uturn.backward") { restore(note) }
+            }
+            Button("Move to Trash", systemImage: "trash", role: .destructive) {
+                noteRemoval = .moveToTrash(note)
+            }
         }
-        Button(deleteAction, systemImage: "trash", role: .destructive) {
-            deleteCandidate = note
-        }
+    }
+
+    private func restore(_ note: Note) {
+        performNoteAction { try store.restoreNote(note.id, sort: preferences.noteListSort) }
     }
 
     private func browse(_ scope: NoteScope) {
@@ -492,6 +578,7 @@ struct WorkspaceView: View {
     }
 
     private func editTags(_ note: Note) {
+        guard store.status(for: note.id) == .active else { return }
         if browserSheet != nil {
             pendingTagsCandidate = note
             browserSheet = nil
@@ -552,35 +639,37 @@ struct WorkspaceView: View {
             #endif
 
             searchMenu
-            widthMenu
-            if !isCompact {
-                Rectangle()
-                    .fill(palette.rule)
-                    .frame(width: 1, height: 18)
-                    .padding(.horizontal, 3)
-            }
-
-            toolButton("Paragraph Focus", icon: "scope", isActive: preferences.dimsParagraphs) {
-                preferences.dimsParagraphs.toggle()
-            }
-            toolButton("Typewriter Mode", isActive: preferences.typewriterMode) {
-                preferences.typewriterMode.toggle()
-            } icon: {
-                TypewriterIcon()
-                    .stroke(style: StrokeStyle(lineWidth: 1.15, lineCap: .round, lineJoin: .round))
-                    .frame(width: 17, height: 17)
-            }
-            let showsContents = usesInlineContents && preferences.showsContents
-            toolButton(showsContents ? "Hide Table of Contents" : "Show Table of Contents",
-                       icon: "sidebar.right", isActive: showsContents) {
-                if usesInlineContents {
-                    preferences.showsContents.toggle()
-                } else {
-                    showsContentsSheet = true
+            if store.scope != .trash {
+                widthMenu
+                if !isCompact {
+                    Rectangle()
+                        .fill(palette.rule)
+                        .frame(width: 1, height: 18)
+                        .padding(.horizontal, 3)
                 }
+
+                toolButton("Paragraph Focus", icon: "scope", isActive: preferences.dimsParagraphs) {
+                    preferences.dimsParagraphs.toggle()
+                }
+                toolButton("Typewriter Mode", isActive: preferences.typewriterMode) {
+                    preferences.typewriterMode.toggle()
+                } icon: {
+                    TypewriterIcon()
+                        .stroke(style: StrokeStyle(lineWidth: 1.15, lineCap: .round, lineJoin: .round))
+                        .frame(width: 17, height: 17)
+                }
+                let showsContents = usesInlineContents && preferences.showsContents
+                toolButton(showsContents ? "Hide Table of Contents" : "Show Table of Contents",
+                           icon: "sidebar.right", isActive: showsContents) {
+                    if usesInlineContents {
+                        preferences.showsContents.toggle()
+                    } else {
+                        showsContentsSheet = true
+                    }
+                }
+                .disabled(store.selectedNote == nil)
+                .keyboardShortcut(WritingShortcut.contents.keyboardShortcut)
             }
-            .disabled(store.selectedNote == nil)
-            .keyboardShortcut(WritingShortcut.contents.keyboardShortcut)
         }
         .frame(height: 52)
         #if os(macOS)
@@ -602,7 +691,7 @@ struct WorkspaceView: View {
     private var searchMenu: some View {
         Menu {
             Button("Find in Note") { _ = performShortcut(.find) }
-                .disabled(store.selectedNote == nil)
+                .disabled(store.selectedNote == nil || store.scope == .trash)
                 .keyboardShortcut(WritingShortcut.find.keyboardShortcut)
             Button("Search All Notes") { _ = performShortcut(.searchNotes) }
                 .keyboardShortcut(WritingShortcut.searchNotes.keyboardShortcut)
@@ -625,7 +714,7 @@ struct WorkspaceView: View {
     private func performShortcut(_ shortcut: WritingShortcut) -> Bool {
         switch shortcut {
         case .find:
-            guard let note = store.selectedNote else { return false }
+            guard store.scope != .trash, let note = store.selectedNote else { return false }
             finder.open()
             finder.update(source: note.text)
         case .searchNotes: librarySearch = .allNotes
@@ -694,7 +783,9 @@ struct WorkspaceView: View {
 
     @ViewBuilder
     private func editor(usesInlineContents: Bool) -> some View {
-        if let note = store.selectedNote {
+        if store.scope == .trash {
+            trashDetail
+        } else if let note = store.selectedNote {
             OutlinedWritingSurface(
                 source: note.text,
                 imageDirectory: store.directory,
@@ -708,7 +799,8 @@ struct WorkspaceView: View {
                 store.updateText(text, for: note.id)
             }
             .id(note.id)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if store.scope == .archive {
+            ContentUnavailableView("No archived notes", systemImage: "archivebox")
         } else {
             VStack(spacing: 12) {
                 if store.scope != .all {
@@ -718,7 +810,22 @@ struct WorkspaceView: View {
                 }
                 Button("New Note", systemImage: "plus", action: store.createNote)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder private var trashDetail: some View {
+        if let note = store.selectedNote, let expiration = store.trashExpirationDate(for: note.id) {
+            ContentUnavailableView {
+                Label("Note in Trash", systemImage: "trash")
+            } description: {
+                Text("Scheduled for permanent deletion on \(expiration, format: .dateTime.month(.wide).day().year()).")
+            } actions: {
+                Button("Restore Note", systemImage: "arrow.uturn.backward") { restore(note) }
+                Button("Delete Permanently…", role: .destructive) { noteRemoval = .permanentlyDelete(note) }
+            }
+        } else {
+            ContentUnavailableView("Trash is empty", systemImage: "trash",
+                                   description: Text("Deleted notes stay here for 30 days."))
         }
     }
 
@@ -734,9 +841,15 @@ struct WorkspaceView: View {
                 Label("Some notes couldn’t be opened", systemImage: "exclamationmark.circle")
                     .help(error)
             } else if let error = store.organizationLoadError {
-                Label("Couldn’t open folders and tags", systemImage: "exclamationmark.circle")
+                Label("Couldn’t open note organization", systemImage: "exclamationmark.circle")
                     .help(error)
-            } else if store.selectedNote != nil {
+            } else if let error = store.trashCleanupError {
+                Label("Couldn’t remove expired notes", systemImage: "exclamationmark.circle")
+                    .help(error)
+                Button("Retry") { store.purgeExpiredTrash() }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(palette.accent)
+            } else if store.scope != .trash, store.selectedNote != nil {
                 Label(
                     store.isSaving ? "Saving…" : "Saved",
                     systemImage: store.isSaving ? "ellipsis" : "checkmark"
@@ -745,8 +858,8 @@ struct WorkspaceView: View {
 
             Spacer()
 
-            if let note = store.selectedNote {
-                if store.organizationLoadError == nil {
+            if store.scope != .trash, let note = store.selectedNote {
+                if store.organizationLoadError == nil, store.status(for: note.id) == .active {
                     Button {
                         editTags(note)
                     } label: {
