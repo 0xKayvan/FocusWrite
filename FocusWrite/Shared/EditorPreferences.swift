@@ -41,6 +41,10 @@ enum WritingFontRole: String, CaseIterable, Identifiable {
     var id: Self { self }
     var sizes: ClosedRange<Double> { self == .heading ? 12...72 : 11...36 }
 
+    fileprivate func defaultSize(bodySize: Double = 16) -> Double {
+        self == .heading ? (bodySize * 1.5).rounded() : bodySize
+    }
+
     var pickerTitle: String {
         switch self {
         case .body: "Body Font"
@@ -122,17 +126,17 @@ final class EditorPreferences {
         let bodyFamily = defaults.string(forKey: "writingFont") ?? Self.systemMonospace
         let bodySize = (defaults.object(forKey: "writingFontSize") as? Double).map {
             min(36, max(11, $0))
-        } ?? 16
+        } ?? WritingFontRole.body.defaultSize()
         fontFamily = bodyFamily
         fontSize = bodySize
         bodyWeightID = defaults.string(forKey: "writingFontWeight")
         let headingFamily = defaults.string(forKey: "headingFont") ?? bodyFamily
         let headingSize = (defaults.object(forKey: "headingFontSize") as? Double).map {
             min(72, max(12, $0))
-        } ?? (bodySize * 1.5).rounded()
+        } ?? WritingFontRole.heading.defaultSize(bodySize: bodySize)
         let codeSize = (defaults.object(forKey: "codeFontSize") as? Double).map {
             min(36, max(11, $0))
-        } ?? bodySize
+        } ?? WritingFontRole.code.defaultSize(bodySize: bodySize)
         headingFontFamily = headingFamily
         headingFontSize = headingSize
         headingWeightID = defaults.string(forKey: "headingFontWeight")
@@ -153,8 +157,16 @@ final class EditorPreferences {
         typewriterMode = defaults.bool(forKey: "typewriterMode")
     }
 
-    func changeFontSize(by amount: Double) {
-        fontSize = min(36, max(11, fontSize + amount))
+    func changeFontSizes(by amount: Double) {
+        for role in WritingFontRole.allCases {
+            setSize(size(for: role) + amount, for: role)
+        }
+    }
+
+    func resetFontSizes() {
+        for role in WritingFontRole.allCases {
+            setSize(role.defaultSize(), for: role)
+        }
     }
 
     func family(for role: WritingFontRole) -> String {

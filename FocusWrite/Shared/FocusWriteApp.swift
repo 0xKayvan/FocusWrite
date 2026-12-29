@@ -65,11 +65,11 @@ private struct WritingCommands: Commands {
 
             Button("Choose Font…") { showsFontPicker = true }
                 .keyboardShortcut(DesktopCommandShortcut.chooseFont.shortcut)
-            Button("Increase Font Size") { preferences.changeFontSize(by: 1) }
+            Button("Increase Font Size") { preferences.changeFontSizes(by: 1) }
                 .keyboardShortcut(DesktopCommandShortcut.increaseFontSize.shortcut)
-            Button("Decrease Font Size") { preferences.changeFontSize(by: -1) }
+            Button("Decrease Font Size") { preferences.changeFontSizes(by: -1) }
                 .keyboardShortcut(DesktopCommandShortcut.decreaseFontSize.shortcut)
-            Button("Reset Font Size") { preferences.fontSize = 16 }
+            Button("Reset Font Size") { preferences.resetFontSizes() }
                 .keyboardShortcut(DesktopCommandShortcut.resetFontSize.shortcut)
 
             Divider()
