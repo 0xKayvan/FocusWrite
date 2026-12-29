@@ -176,6 +176,11 @@ private struct AboutSettingsView: View {
                 .font(.title.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
 
+            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                Text("Version \(version)")
+                    .foregroundStyle(palette.secondary)
+            }
+
             if let repository = URL(string: "https://github.com/0xKayvan/FocusWrite") {
                 Link(destination: repository) {
                     Label("github.com/0xKayvan/FocusWrite", systemImage: "arrow.up.right.square")
