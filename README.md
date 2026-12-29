@@ -55,3 +55,9 @@ Right-click a note and choose **Mini Editor** to open it in a small window. Mini
 Notes autosave as individual UTF-8 Markdown files in the app’s local Application Support folder. On macOS, they are in `~/Library/Application Support/FocusWrite/Notes/`. Notes and writing preferences are local to each device.
 
 The one app target shares its SwiftUI screens, storage, settings, and Markdown rendering. The small AppKit and UIKit text views expose the selection and wrapped caret line for the writing modes.
+
+## License
+
+Copyright © 2026 Kayvan. FocusWrite is licensed under the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`). See [LICENSE](LICENSE) for the full text.
+
+Bundled fonts and libraries retain their respective licenses and notices, included in [Fonts](FocusWrite/Shared/Fonts) and [MarkdownResources](FocusWrite/Shared/MarkdownResources).
