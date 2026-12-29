@@ -128,6 +128,7 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
             self.scrollClip(to: self.constrainedScrollOrigin(y: y))
         }
         gutter.editor = editor
+        gutter.clipsToBounds = true
         gutter.onToggle = { [weak self] id in self?.toggleHeadingFold(id) }
         editor.followLink = { [weak self] link in self?.follow(link) }
         editor.onShortcut = { [weak self] shortcut in self?.performShortcut(shortcut) ?? false }
