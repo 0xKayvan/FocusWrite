@@ -210,7 +210,10 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
         guard statusItem == nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.autosaveName = "FocusWrite"
-        item.button?.image = NSImage(systemSymbolName: "pencil.line", accessibilityDescription: "FocusWrite")
+        let icon = NSImage(named: "NotesMenuBar")
+        icon?.isTemplate = true
+        item.button?.image = icon
+        item.button?.setAccessibilityLabel("FocusWrite")
         item.button?.toolTip = "FocusWrite"
 
         let menu = NSMenu()
