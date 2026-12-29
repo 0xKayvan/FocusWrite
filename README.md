@@ -1,6 +1,17 @@
-# FocusWrite
+<p align="center">
+  <img src="FocusWrite/Shared/Assets.xcassets/AppIcon.appiconset/mac-256@1x.png" width="144" height="144" alt="FocusWrite app icon">
+</p>
 
-A Swift Markdown writing app for macOS 15, iOS 18, and iPadOS 18 or later.
+<h1 align="center">FocusWrite</h1>
+
+<p align="center">A distraction-free Markdown editor for macOS, iOS, and iPadOS.</p>
+
+<p align="center">
+  <a href="#install-on-macos">Install</a> ·
+  <a href="#writing-workspace">Workspace</a> ·
+  <a href="#markdown-guide">Markdown guide</a> ·
+  <a href="#build-from-source">Build from source</a>
+</p>
 
 ## Install on macOS
 
@@ -14,47 +25,73 @@ brew install --cask 0xKayvan/focuswrite/focuswrite
 
 `brew trust` is required on Homebrew versions that enforce tap trust. The app is currently distributed without Apple notarization. If macOS blocks the first launch, follow [Apple’s instructions to open the app](https://support.apple.com/en-us/102445).
 
-## Build from source
+## Writing workspace
 
-Open `FocusWrite.xcodeproj`, select the **FocusWrite** scheme and a Mac, iPhone, or iPad destination, then run. Running on a physical iPhone or iPad requires selecting your development team in Xcode.
+### Focus and layout
 
-## Using FocusWrite
+Use the toolbar to toggle the Library, Notes, and Table of Contents sidebars and choose a narrow, medium, or wide writing area. The two focus modes work independently.
 
-Use the toolbar to hide the notes sidebar, set the writing width, choose an installed font, or toggle Paragraph Focus and Typewriter Mode independently. Paragraph Focus dims the other paragraphs while Typewriter Mode centers the current visual line, including soft-wrapped lines.
+- **Paragraph Focus** dims the other paragraphs.
+- **Typewriter Mode** centers the current visual line, including soft-wrapped lines.
 
-Markdown renders directly in the editor. Move the cursor into an element to reveal its source marks. Heading levels appear in the left gutter.
+The table of contents lists the current note’s headings on the right, with indentation for deeper levels. Select a heading to jump to it. Chevron buttons in the table of contents show or hide subheadings, and chevron buttons in the editor gutter fold or expand the text.
 
-The table of contents lists the current note’s headings on the right, with indentation for deeper levels. Select a heading to jump to it. Chevron buttons in the table of contents show or hide subheadings, and chevron buttons in the editor gutter fold or expand the text. Use the right-sidebar button to toggle the panel or open the contents in a narrow window.
+### Notes and organization
 
-The live preview supports nested lists and checklists, pipe tables, images, automatic and reference links, footnotes, and syntax highlighting in tagged code fences. The language label is right-aligned in the code block preview. While you edit, the language returns to the opening fence and both fence marks appear on the tinted background.
+Organize notes in nested folders and add tags such as `#writing/drafts`. Switch the Notes sidebar to a title-only compact list, or sort by title, creation date, or last edit.
+
+Notes autosave as individual UTF-8 Markdown files in the app’s local Application Support folder. On macOS, they are in `~/Library/Application Support/FocusWrite/Notes/`. Notes and writing preferences are local to each device.
+
+### Themes, fonts, and text direction
+
+Open Settings from the bottom of the Library sidebar, or press Command-comma on macOS. Choose a theme and set separate font families, sizes, and available weights for body text, headings, and code blocks.
+
+Under Settings → Writing, Text Direction can follow each paragraph automatically or use an explicit left-to-right or right-to-left direction. Code blocks use left-to-right layout. FocusWrite bundles Kawkab Mono for Persian writing. System Monospace uses it in paragraphs containing Arabic-script text, and it can also be selected under Fonts.
+
+### Mini editors and menu bar on macOS
+
+Right-click a note and choose **Mini Editor** to open it in a small window. Mini editors autosave to the same note library. While FocusWrite is running, Control–Option–Command–F opens the main window and Control–Option–Command–N creates a mini note. Change either combination in Settings → Shortcuts.
+
+The FocusWrite menu bar icon opens the main window, creates a mini note, and opens Settings. In Settings → General, you can hide the Dock or menu bar icon independently and enable Launch at Login. If macOS requests approval, use the Login Items panel in System Settings. Reopening FocusWrite from Finder brings back the main window when both icons are hidden.
+
+## Markdown guide
+
+Markdown renders directly in the editor. Move the cursor into an element to reveal its source marks. Heading levels appear in the editor gutter. Type `/` at the start of a line to insert a Markdown element. Keep typing to filter the commands, then tap a result or use the arrow keys and Return.
+
+### Lists, quotes, and callouts
+
+The live preview supports nested lists and checklists, pipe tables, images, automatic and reference links, footnotes, and syntax highlighting in tagged code fences.
 
 Consecutive `>` lines form a single quote. Start the first line with `> [!TIP]` or another callout tag to add a tinted background and a title. Text after the tag becomes the title. FocusWrite supports `NOTE`, `TIP`, `IMPORTANT`, `WARNING`, and `CAUTION`. Press Return to continue a quote, or use `/callout` to insert a template.
 
+```markdown
+> [!TIP] A writing tip
+> Keep related lines in the same callout.
+```
+
 Use `>>` for nested quotes, `> - Item` for a list inside a quote or callout, and indent a code block with four spaces after a blank line. Use `==highlights==`, `x^2^`, and `H~2~O` for highlighting, superscript, and subscript in prose. To write a definition list, put a term on its own line followed by a line starting with `: `.
+
+### Links, images, and metadata
 
 Use `[Project](Project.md)` to open a local note by title or filename. Use `[Details](#details)` to jump to a heading within the current note, or add `#details` to a note link. Open links through the same controls used for web links.
 
 A YAML block between `---` lines at the start of a note displays as a metadata panel. Its `title` field supplies the note title in the sidebar. Put a `<summary>Label</summary>` on the line after `<details>` and close the block with `</details>`. The gutter chevron toggles its contents. Write `<details open>` to start it expanded.
 
-Mermaid fences render offline, with the source available when you move the caret into the block. The app bundles Mermaid 13.0.0 and js-yaml 5.6.1. Their licenses and Mermaid’s third-party notices are included with the app resources.
-
 Drag an image into the editor or paste a screenshot to save a local attachment. You can also use `![alt text](path-or-URL)` to reference an image. Relative paths start in the Notes folder. Command-click a link on macOS, or use Open Link in the iPhone or iPad text menu.
 
-Type `/` at the start of a line to insert a Markdown element. Keep typing to filter the commands, then tap a result or use the arrow keys and Return.
+### Code, diagrams, and math
+
+The language label is right-aligned in the code block preview. While you edit, the language returns to the opening fence and both fence marks appear on the tinted background.
+
+Mermaid fences render offline, with the source available when you move the caret into the block. The app bundles Mermaid 13.0.0 and js-yaml 5.6.1. Their licenses and Mermaid’s third-party notices are included with the app resources.
 
 Use `$…$` for inline math and `$$…$$` for display math. The editor typesets common TeX notation including fractions, roots, Greek letters, and superscripts and subscripts.
 
-Open Settings from the toolbar gear, or press Command-comma on macOS. Choose Theme, Fonts, Writing, or Focus in the sidebar. In narrow layouts, choose a section from the Settings list. Use Fonts to set separate families and sizes for body text, headings, and code blocks.
+## Build from source
 
-Under Settings → Writing, Text Direction can follow each paragraph automatically or use an explicit left-to-right or right-to-left direction. Code blocks use left-to-right layout. FocusWrite bundles Kawkab Mono for Persian writing. System Monospace uses it in paragraphs containing Arabic-script text, and it can also be selected under Fonts.
+Open [FocusWrite.xcodeproj](FocusWrite.xcodeproj), select the **FocusWrite** scheme and a Mac, iPhone, or iPad destination, then run. FocusWrite targets macOS 15, iOS 18, and iPadOS 18 or later. Running on a physical iPhone or iPad requires selecting your development team in Xcode.
 
-On macOS, the FocusWrite menu bar icon opens the main window, creates a mini note, and opens Settings. In Settings → General, you can hide the Dock or menu bar icon independently and enable Launch at Login. If macOS requests approval, use the Login Items panel in System Settings.
-
-Right-click a note and choose **Mini Editor** to open it in a small window. Mini editors autosave to the same note library. While FocusWrite is running, Control–Option–Command–F opens the main window and Control–Option–Command–N creates a mini note. Change either combination in Settings → Shortcuts. Reopening FocusWrite from Finder also brings back the main window when both icons are hidden.
-
-Notes autosave as individual UTF-8 Markdown files in the app’s local Application Support folder. On macOS, they are in `~/Library/Application Support/FocusWrite/Notes/`. Notes and writing preferences are local to each device.
-
-The one app target shares its SwiftUI screens, storage, settings, and Markdown rendering. The small AppKit and UIKit text views expose the selection and wrapped caret line for the writing modes.
+The one app target shares its SwiftUI screens, storage, settings, and Markdown rendering. The AppKit and UIKit text views expose the selection and wrapped caret line for the writing modes.
 
 ## License
 
