@@ -1,6 +1,24 @@
 # FocusWrite
 
-A Swift Markdown writing app for macOS 15, iOS 18, and iPadOS 18 or later. Open `FocusWrite.xcodeproj`, select the **FocusWrite** scheme and a Mac, iPhone, or iPad destination, then run. Running on a physical iPhone or iPad requires selecting your development team in Xcode.
+A Swift Markdown writing app for macOS 15, iOS 18, and iPadOS 18 or later.
+
+## Install on macOS
+
+The [FocusWrite tap](https://github.com/0xKayvan/homebrew-focuswrite) installs the universal app for Apple silicon and Intel Macs running macOS 15 or later.
+
+```sh
+brew tap 0xKayvan/focuswrite
+brew trust --cask 0xKayvan/focuswrite/focuswrite
+brew install --cask 0xKayvan/focuswrite/focuswrite
+```
+
+`brew trust` is required on Homebrew versions that enforce tap trust. The app is currently distributed without Apple notarization. If macOS blocks the first launch, follow [Apple’s instructions to open the app](https://support.apple.com/en-us/102445).
+
+## Build from source
+
+Open `FocusWrite.xcodeproj`, select the **FocusWrite** scheme and a Mac, iPhone, or iPad destination, then run. Running on a physical iPhone or iPad requires selecting your development team in Xcode.
+
+## Using FocusWrite
 
 Use the toolbar to hide the notes sidebar, set the writing width, choose an installed font, or toggle Paragraph Focus and Typewriter Mode independently. Paragraph Focus dims the other paragraphs while Typewriter Mode centers the current visual line, including soft-wrapped lines.
 
