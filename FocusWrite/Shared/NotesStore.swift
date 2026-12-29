@@ -121,6 +121,11 @@ final class NotesStore {
     private var organizationNeedsSave = false
     private var saveTask: Task<Void, Never>?
 
+    private var hasCreatedWelcomeNote: Bool {
+        get { defaults.bool(forKey: "hasCreatedWelcomeNote") }
+        set { defaults.set(newValue, forKey: "hasCreatedWelcomeNote") }
+    }
+
     init(directory: URL? = nil, defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.directory = directory ?? URL.applicationSupportDirectory
@@ -128,10 +133,16 @@ final class NotesStore {
             .appending(path: "Notes", directoryHint: .isDirectory)
         loadNotes()
         loadOrganization()
-        if notes.isEmpty, loadError == nil, !defaults.bool(forKey: "hasOpenedNotes") {
-            createNote()
+        createWelcomeNoteIfNeeded()
+    }
+
+    private func createWelcomeNoteIfNeeded() {
+        guard !hasCreatedWelcomeNote else { return }
+        if notes.contains(where: { $0.id == WelcomeNote.id }) {
+            hasCreatedWelcomeNote = true
+        } else if loadError == nil {
+            createNote(id: WelcomeNote.id, text: WelcomeNote.text, selecting: false)
         }
-        defaults.set(true, forKey: "hasOpenedNotes")
     }
 
     func select(_ id: UUID) {
@@ -176,9 +187,13 @@ final class NotesStore {
 
     @discardableResult
     func createNote(selecting: Bool) -> UUID {
-        let id = UUID()
+        createNote(id: UUID(), text: "", selecting: selecting)
+    }
+
+    @discardableResult
+    private func createNote(id: UUID, text: String, selecting: Bool) -> UUID {
         let now = Date.now
-        let note = Note(id: id, fileName: id.uuidString + ".md", text: "", created: now, modified: now)
+        let note = Note(id: id, fileName: id.uuidString + ".md", text: text, created: now, modified: now)
         notes.insert(note, at: 0)
         if selecting {
             switch scope {
@@ -237,6 +252,7 @@ final class NotesStore {
                     [.creationDate: note.created, .modificationDate: note.modified], ofItemAtPath: file.path
                 )
                 pending.remove(note.id)
+                if note.id == WelcomeNote.id { hasCreatedWelcomeNote = true }
             }
             if organizationNeedsSave {
                 try JSONEncoder().encode(organization).write(to: organizationURL, options: .atomic)
@@ -260,6 +276,7 @@ final class NotesStore {
             #endif
         }
 
+        if id == WelcomeNote.id { hasCreatedWelcomeNote = true }
         let visible = visibleNotes
         let visibleIndex = (sort?.sorted(visible) ?? visible).firstIndex { $0.id == id }
         pending.remove(id)
