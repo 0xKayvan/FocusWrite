@@ -98,7 +98,7 @@ final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelega
         autocorrectionType = .no
         autocapitalizationType = .none
         spellCheckingType = .no
-        accessibilityLabel = "Markdown editor"
+        accessibilityLabel = "Note editor"
 
         placeholder.text = "Start writing in Markdown…"
         placeholder.isAccessibilityElement = false

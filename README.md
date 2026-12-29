@@ -4,7 +4,7 @@
 
 <h1 align="center">FocusWrite</h1>
 
-<p align="center">A distraction-free Markdown editor for macOS, iOS, and iPadOS.</p>
+<p align="center">A distraction-free note-taking app for macOS, iOS, and iPadOS, with support for Markdown formatting.</p>
 
 <p align="center">
   <a href="#install-on-macos">Install</a> ·

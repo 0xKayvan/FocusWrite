@@ -121,7 +121,7 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
         editor.minSize = .zero
         editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         editor.autoresizingMask = [.width]
-        editor.setAccessibilityLabel("Markdown editor")
+        editor.setAccessibilityLabel("Note editor")
         documentView = editor
         caretScrollAnimator.onScroll = { [weak self] y in
             guard let self else { return }
