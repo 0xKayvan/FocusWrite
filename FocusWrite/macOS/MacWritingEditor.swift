@@ -1,0 +1,861 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct WritingEditor: NSViewRepresentable {
+    let source: String
+    let imageDirectory: URL
+    let font: NSFont
+    let headingFont: NSFont
+    let codeFont: NSFont
+    let width: WritingWidth
+    let theme: EditorTheme
+    var writingDirection: WritingDirection = .automatic
+    let dimsParagraphs: Bool
+    let typewriterMode: Bool
+    let slashMenu: SlashCommandMenu
+    var outline: HeadingOutline?
+    var headingRequest: NoteHeadingRequest?
+    var openNoteLink: ((String, String?) -> Void)?
+    var finder: NoteFindSession?
+    var findMatch: NSRange?
+    var onShortcut: ((WritingShortcut) -> Bool)?
+    let onChange: (String) -> Void
+
+    func makeNSView(context: Context) -> WritingScrollView {
+        let view = WritingScrollView()
+        view.finder = finder
+        view.markdownLayout.images.directory = imageDirectory
+        view.markdownLayout.outline = outline
+        outline?.jumpToHeading = { [weak view] location in view?.jumpToHeading(at: location) }
+        view.editor.slashMenu = slashMenu
+        slashMenu.perform = { [weak editor = view.editor] command, range in
+            editor?.insert(command, replacing: range)
+        }
+        view.editor.string = source
+        view.onChange = onChange
+        view.openNoteLink = openNoteLink
+        configure(view)
+        finder?.returnFocus = { [weak view] in view?.focusWhenReady() }
+        view.onShortcut = onShortcut
+        view.revealSearchMatch(findMatch)
+        view.followHeadingRequest(headingRequest)
+        if finder?.isPresented != true { view.focusWhenReady() }
+        return view
+    }
+
+    func updateNSView(_ view: WritingScrollView, context: Context) {
+        view.markdownLayout.images.directory = imageDirectory
+        view.onChange = onChange
+        view.onShortcut = onShortcut
+        view.openNoteLink = openNoteLink
+        view.updateSource(source)
+        configure(view)
+        view.revealSearchMatch(findMatch)
+        view.followHeadingRequest(headingRequest)
+    }
+
+    private func configure(_ view: WritingScrollView) {
+        view.configure(font: font, headingFont: headingFont, codeFont: codeFont, width: width, theme: theme,
+                       dimsParagraphs: dimsParagraphs, typewriterMode: typewriterMode, writingDirection: writingDirection)
+    }
+}
+
+final class WritingScrollView: NSScrollView, NSTextViewDelegate {
+    let editor: WritingTextView
+    weak var finder: NoteFindSession?
+    var onChange: ((String) -> Void)?
+    var openNoteLink: ((String, String?) -> Void)?
+    var onShortcut: ((WritingShortcut) -> Bool)?
+    private var lastHeadingRequest: UUID?
+
+    private var writingWidth = WritingWidth.medium
+    private var writingDirection = WritingDirection.automatic
+    private var dimsParagraphs = false
+    private var typewriterMode = false
+    private var appliedFonts: EditorFonts?
+    private var appliedFont: NSFont? { appliedFonts?.body }
+    fileprivate let markdownLayout: MarkdownLayoutManager
+    private let gutter = HeadingGutterView()
+    private var theme = EditorTheme.system
+    private var rendering = false
+    private var scrollScheduled = false
+    private let caretScrollAnimator = TypewriterScrollAnimator()
+    private var needsTextResize = false
+    private var textScrollOffsetOnExit: CGFloat?
+    private var preservedScrollAnchor: MarkdownLayoutManager.ViewportAnchor?
+    private var needsFocus = false
+
+    init() {
+        let storage = NSTextStorage()
+        let layout = MarkdownLayoutManager()
+        markdownLayout = layout
+        let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        container.lineFragmentPadding = 0
+        layout.addTextContainer(container)
+        storage.addLayoutManager(layout)
+        editor = WritingTextView(frame: .zero, textContainer: container)
+
+        super.init(frame: .zero)
+        drawsBackground = false
+        hasVerticalScroller = true
+        autohidesScrollers = true
+        borderType = .noBorder
+        contentView.drawsBackground = false
+
+        editor.delegate = self
+        editor.drawsBackground = false
+        editor.isRichText = false
+        editor.importsGraphics = false
+        editor.allowsUndo = true
+        editor.isAutomaticQuoteSubstitutionEnabled = false
+        editor.isAutomaticDashSubstitutionEnabled = false
+        editor.isAutomaticTextReplacementEnabled = false
+        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.isContinuousSpellCheckingEnabled = false
+        editor.registerForDraggedTypes(editor.acceptableDragTypes)
+        editor.isHorizontallyResizable = false
+        editor.isVerticallyResizable = true
+        editor.minSize = .zero
+        editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        editor.autoresizingMask = [.width]
+        editor.setAccessibilityLabel("Markdown editor")
+        documentView = editor
+        caretScrollAnimator.onScroll = { [weak self] y in
+            guard let self else { return }
+            self.scrollClip(to: self.constrainedScrollOrigin(y: y))
+        }
+        gutter.editor = editor
+        gutter.onToggle = { [weak self] id in self?.toggleHeadingFold(id) }
+        editor.followLink = { [weak self] link in self?.follow(link) }
+        editor.onShortcut = { [weak self] shortcut in self?.performShortcut(shortcut) ?? false }
+        addSubview(gutter, positioned: .above, relativeTo: contentView)
+        markdownLayout.images.onChange = { [weak self] in
+            guard let self else { return }
+            self.renderMarkdown(force: true)
+            self.needsTextResize = true
+            self.scheduleCaretScroll()
+        }
+        markdownLayout.diagrams.onChange = { [weak self] in
+            guard let self else { return }
+            let y = self.contentView.bounds.minY - self.editor.textContainerOrigin.y
+            self.preservedScrollAnchor = self.preservedScrollAnchor ?? self.markdownLayout.viewportAnchor(at: y)
+            self.renderMarkdown(force: true)
+            self.needsTextResize = true
+            self.scheduleCaretScroll()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func configure(
+        font: NSFont, headingFont: NSFont? = nil, codeFont: NSFont? = nil,
+        width: WritingWidth, theme: EditorTheme, dimsParagraphs: Bool, typewriterMode: Bool,
+        writingDirection: WritingDirection = .automatic
+    ) {
+        let fonts = EditorFonts(body: font, heading: headingFont, code: codeFont)
+        let fontChanged = appliedFonts != fonts
+        let themeChanged = self.theme != theme
+        let directionChanged = self.writingDirection != writingDirection
+        let modeChanged = typewriterMode != self.typewriterMode
+        let geometryChanged = fontChanged || width != writingWidth || modeChanged || directionChanged
+        let focusChanged = dimsParagraphs != self.dimsParagraphs
+        if modeChanged {
+            textScrollOffsetOnExit = typewriterMode ? nil : contentView.bounds.minY - editor.textContainerOrigin.y
+        }
+        writingWidth = width
+        self.writingDirection = writingDirection
+        self.theme = theme
+        self.dimsParagraphs = dimsParagraphs
+        self.typewriterMode = typewriterMode
+        appliedFonts = fonts
+
+        if fontChanged {
+            editor.font = font
+        }
+        if fontChanged || directionChanged {
+            editor.defaultParagraphStyle = MarkdownLayoutManager.paragraphStyle(
+                direction: writingDirection == .rightToLeft ? .rightToLeft : .leftToRight
+            )
+        }
+        if fontChanged || themeChanged {
+            editor.palette = theme.palette
+            editor.insertionPointColor = editor.palette.accentColor
+        }
+        if fontChanged || themeChanged || focusChanged || directionChanged {
+            renderMarkdown(force: fontChanged || themeChanged)
+        }
+        if geometryChanged {
+            caretScrollAnimator.stop()
+            updateInsets()
+            scheduleCaretScroll()
+        }
+    }
+
+    func updateSource(_ text: String) {
+        guard editor.string != text else { return }
+        preservedScrollAnchor = nil
+        let location = min(editor.selectedRange().location, text.utf16.count)
+        editor.breakUndoCoalescing()
+        editor.string = text
+        editor.undoManager?.removeAllActions()
+        editor.setSelectedRange(NSRange(location: location, length: 0))
+        renderMarkdown()
+    }
+
+    func jumpToHeading(at location: Int) {
+        guard location < editor.string.utf16.count, !editor.hasMarkedText() else { return }
+        preservedScrollAnchor = nil
+        window?.makeFirstResponder(editor)
+        editor.setSelectedRange(NSRange(location: location, length: 0))
+        renderMarkdown()
+        scheduleCaretScroll()
+    }
+
+    func revealSearchMatch(_ match: NSRange?) {
+        guard markdownLayout.setSearchMatch(match), let match, NSMaxRange(match) <= editor.string.utf16.count else { return }
+        preservedScrollAnchor = nil
+        editor.setSelectedRange(match)
+        renderMarkdown()
+        scheduleCaretScroll()
+    }
+
+    private func performShortcut(_ shortcut: WritingShortcut) -> Bool {
+        guard !editor.hasMarkedText() else { return false }
+        let selection = editor.selectedRange()
+        switch shortcut {
+        case .moveHeading(let forward):
+            if let heading = markdownLayout.adjacentHeading(to: selection.location, forward: forward) {
+                jumpToHeading(at: heading)
+            }
+        case .foldHeading(let collapsed):
+            if let id = markdownLayout.headingToFold(at: selection.location, collapsed: collapsed) {
+                toggleHeadingFold(id)
+            }
+        case .bold, .italic, .link, .heading, .task, .indent:
+            guard editor.isEditable, editor.selectedRanges.count == 1,
+                  let edit = markdownLayout.shortcutEdit(shortcut, at: selection) else { return false }
+            editor.breakUndoCoalescing()
+            editor.insertText(edit.replacement, replacementRange: edit.range)
+            if editor.selectedRange().location == edit.range.location + edit.replacement.utf16.count {
+                editor.setSelectedRange(edit.selection)
+            }
+            editor.breakUndoCoalescing()
+        default:
+            return onShortcut?(shortcut) ?? false
+        }
+        return true
+    }
+
+    func followHeadingRequest(_ request: NoteHeadingRequest?) {
+        guard let request, lastHeadingRequest != request.id else { return }
+        lastHeadingRequest = request.id
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.lastHeadingRequest == request.id else { return }
+            self.follow(.note(file: nil, heading: request.heading))
+        }
+    }
+
+    private func follow(_ link: MarkdownLink) {
+        switch link {
+        case .external(let url): NSWorkspace.shared.open(url)
+        case .note(let file, let heading):
+            if let file { openNoteLink?(file, heading) }
+            else if let heading, let location = markdownLayout.headingLocation(for: heading) { jumpToHeading(at: location) }
+        }
+    }
+
+    func toggleHeadingFold(_ id: Int) {
+        guard !editor.hasMarkedText() else { return }
+        let selection = markdownLayout.selectionOutsideFold(id, selection: editor.selectedRange())
+        let y = contentView.bounds.minY - editor.textContainerOrigin.y
+        let anchor = preservedScrollAnchor ?? markdownLayout.viewportAnchor(at: y)
+        guard markdownLayout.toggleHeadingFold(id) else { return }
+        preservedScrollAnchor = anchor
+        caretScrollAnimator.stop()
+        if let selection { editor.setSelectedRange(selection) }
+        renderMarkdown(force: true)
+        scheduleCaretScroll()
+    }
+
+    override func layout() {
+        super.layout()
+        if updateInsets() || markdownLayout.previewWidthChanged {
+            scheduleCaretScroll()
+        }
+        gutter.frame = contentView.frame
+    }
+
+    override func reflectScrolledClipView(_ clipView: NSClipView) {
+        super.reflectScrolledClipView(clipView)
+        gutter.refresh()
+        if editor.slashMenu?.query != nil {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.editor.slashMenu?.reposition(to: self.slashAnchor())
+            }
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            caretScrollAnimator.stop()
+        } else if needsFocus {
+            focusWhenReady()
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        caretScrollAnimator.stop()
+        super.scrollWheel(with: event)
+    }
+
+    func focusWhenReady() {
+        needsFocus = true
+        guard window != nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window = self.window, self.needsFocus else { return }
+            self.needsFocus = false
+            guard self.finder?.isPresented != true else { return }
+            window.makeFirstResponder(self.editor)
+        }
+    }
+
+    func textDidChange(_ notification: Notification) {
+        guard !rendering else { return }
+        preservedScrollAnchor = nil
+        renderMarkdown()
+        onChange?(editor.string)
+        editor.needsDisplay = true
+        updateSlashMenu()
+        if typewriterMode {
+            scheduleCaretScroll(animated: true)
+        }
+    }
+
+    func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
+        guard markdownLayout.expandFolds(touching: affectedCharRange) else { return true }
+        renderMarkdown(force: true)
+        return false
+    }
+
+    func textViewDidChangeSelection(_ notification: Notification) {
+        renderMarkdown()
+        updateSlashMenu()
+        if typewriterMode {
+            scheduleCaretScroll(animated: true)
+        }
+    }
+
+    private func updateSlashMenu() {
+        guard let menu = editor.slashMenu else { return }
+        let selection = editor.selectedRange()
+        let query = editor.hasMarkedText() || markdownLayout.isInsideCodeBlock(selection)
+            ? nil
+            : SlashCommandMenu.query(in: editor.string, at: selection)
+        menu.update(query, at: query == nil ? .zero : slashAnchor())
+    }
+
+    private func slashAnchor() -> CGRect {
+        guard let window else { return .zero }
+        let screen = editor.firstRect(forCharacterRange: editor.selectedRange(), actualRange: nil)
+        guard screen.height > 0 else { return .zero }
+        let rect = convert(window.convertFromScreen(screen), from: nil)
+        return CGRect(x: rect.minX - bounds.minX, y: isFlipped ? rect.minY - bounds.minY : bounds.maxY - rect.maxY,
+                      width: rect.width, height: rect.height)
+    }
+
+    @discardableResult
+    private func updateInsets() -> Bool {
+        let viewport = contentSize
+        guard viewport.width > 0, viewport.height > 0 else { return false }
+
+        let lineHeight = appliedFont.flatMap { editor.layoutManager?.defaultLineHeight(for: $0) } ?? 20
+        let insets = NSSize(
+            width: EditorLayout.horizontalInset(viewport: viewport.width, writingWidth: writingWidth),
+            height: EditorLayout.verticalInset(
+                viewport: viewport.height, lineHeight: lineHeight, typewriterMode: typewriterMode
+            )
+        )
+        let insetsChanged = insets != editor.textContainerInset
+        let minimumChanged = editor.minSize.height != viewport.height
+
+        if minimumChanged {
+            editor.minSize = NSSize(width: 0, height: viewport.height)
+        }
+        if insetsChanged {
+            editor.textContainerInset = insets
+            needsTextResize = true
+            editor.needsDisplay = true
+            gutter.refresh()
+        }
+        return insetsChanged || minimumChanged
+    }
+
+    private func renderMarkdown(force: Bool = false) {
+        guard !rendering, !editor.hasMarkedText(), let fonts = appliedFonts else { return }
+        rendering = true
+        let previousFolds = markdownLayout.foldedCharacters
+        let redrawn = markdownLayout.render(
+            at: editor.selectedRange(), font: fonts.body, headingFont: fonts.heading, codeFont: fonts.code, palette: editor.palette,
+            dimsParagraphs: dimsParagraphs, writingDirection: writingDirection, force: force
+        )
+        let format = markdownLayout.typingFormat(at: editor.selectedRange().location)
+        let base = format.isCode ? fonts.code : fonts.body
+        let font = format.usesPersianFont ? BundledEditorFonts.persianFallback(for: base) : base
+        if redrawn || editor.typingAttributes[.font] as? NSFont != font ||
+            (editor.typingAttributes[.paragraphStyle] as? NSParagraphStyle)?.baseWritingDirection != format.direction {
+            editor.typingAttributes = [
+                .font: font, .foregroundColor: editor.palette.inkColor,
+                .paragraphStyle: MarkdownLayoutManager.paragraphStyle(direction: format.direction)
+            ]
+        }
+        if redrawn {
+            editor.needsDisplay = true
+            gutter.refresh()
+            if previousFolds != markdownLayout.foldedCharacters {
+                needsTextResize = true
+                scheduleCaretScroll()
+            }
+        }
+        rendering = false
+    }
+
+    private func scheduleCaretScroll(animated: Bool = false) {
+        guard !scrollScheduled else { return }
+        scrollScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let refreshInsertionPoint = self.needsTextResize
+            self.adjustScrollForCaret(animated: animated && !refreshInsertionPoint)
+            if refreshInsertionPoint {
+                // AppKit can retain the caret's old frame after the text container moves.
+                self.editor.updateInsertionPointStateAndRestartTimer(true)
+            }
+            self.scrollScheduled = false
+        }
+    }
+
+    private func adjustScrollForCaret(animated: Bool) {
+        if markdownLayout.previewWidthChanged {
+            renderMarkdown()
+            needsTextResize = true
+        }
+        if typewriterMode || textScrollOffsetOnExit != nil || preservedScrollAnchor != nil, let container = editor.textContainer {
+            markdownLayout.ensureLayout(for: container)
+        }
+        if needsTextResize {
+            needsTextResize = false
+            editor.sizeToFit()
+        }
+        if let anchor = preservedScrollAnchor {
+            preservedScrollAnchor = nil
+            textScrollOffsetOnExit = nil
+            scrollVertically(to: markdownLayout.viewportTop(for: anchor) + editor.textContainerOrigin.y)
+            return
+        }
+        let selection = editor.selectedRange()
+        guard typewriterMode else {
+            if let offset = textScrollOffsetOnExit {
+                textScrollOffsetOnExit = nil
+                scrollVertically(to: offset + editor.textContainerOrigin.y)
+            }
+            editor.scrollRangeToVisible(selection)
+            return
+        }
+
+        guard let window = editor.window else { return }
+        let insertion = NSRange(location: NSMaxRange(selection), length: 0)
+        // AppKit places the insertion point on the correct side of a soft wrap.
+        var screenRect = editor.firstRect(forCharacterRange: insertion, actualRange: nil)
+        if screenRect.height == 0 {
+            editor.scrollRangeToVisible(insertion)
+            screenRect = editor.firstRect(forCharacterRange: insertion, actualRange: nil)
+        }
+        guard screenRect.height > 0 else { return }
+        let caret = editor.convert(window.convertFromScreen(screenRect), from: nil)
+        scrollVertically(to: caret.midY - contentView.bounds.height / 2, animated: animated)
+    }
+
+    private func scrollVertically(to y: CGFloat, animated: Bool = false) {
+        let bounds = contentView.bounds
+        let target = constrainedScrollOrigin(y: y.rounded())
+        guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              abs(target.y - bounds.minY) >= 1 else {
+            caretScrollAnimator.stop()
+            scrollClip(to: target)
+            return
+        }
+        caretScrollAnimator.animate(from: bounds.minY, to: target.y)
+    }
+
+    private func constrainedScrollOrigin(y: CGFloat) -> NSPoint {
+        var bounds = contentView.bounds
+        bounds.origin.y = y
+        return contentView.constrainBoundsRect(bounds).origin
+    }
+
+    private func scrollClip(to origin: NSPoint) {
+        guard origin != contentView.bounds.origin else { return }
+        contentView.scroll(to: origin)
+        reflectScrolledClipView(contentView)
+    }
+}
+
+final class WritingTextView: NSTextView {
+    private let noteUndoManager = UndoManager()
+    var palette = EditorTheme.system.palette
+    var slashMenu: SlashCommandMenu?
+    var followLink: ((MarkdownLink) -> Void)?
+    var onShortcut: ((WritingShortcut) -> Bool)?
+
+    override var undoManager: UndoManager? { noteUndoManager }
+
+    @objc func undo(_ sender: Any?) {
+        breakUndoCoalescing()
+        noteUndoManager.undo()
+    }
+
+    @objc func redo(_ sender: Any?) {
+        breakUndoCoalescing()
+        noteUndoManager.redo()
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder === self, handleUndoShortcut(event) || handleWritingShortcut(event) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if !handleUndoShortcut(event), !handleWritingShortcut(event) { super.keyDown(with: event) }
+    }
+
+    private func handleWritingShortcut(_ event: NSEvent) -> Bool {
+        guard let characters = event.charactersIgnoringModifiers, characters.count == 1 else { return false }
+        let modifiers = shortcutModifiers(event.modifierFlags)
+        let key = characters == "\u{19}" ? "\t" : characters.lowercased()
+        guard let binding = WritingShortcut.bindings.first(where: { String($0.key.character) == key && $0.modifiers == modifiers }) else {
+            return false
+        }
+        return onShortcut?(binding.action) ?? false
+    }
+
+    private func handleUndoShortcut(_ event: NSEvent) -> Bool {
+        guard isEditable else { return false }
+        let modifiers = shortcutModifiers(event.modifierFlags)
+        let keys = [event.charactersIgnoringModifiers?.lowercased(), event.characters?.lowercased()]
+        let undoShortcut = KeyboardShortcut.noteUndo
+        let redoShortcut = KeyboardShortcut.noteRedo
+        if modifiers == undoShortcut.modifiers, keys.contains(String(undoShortcut.key.character)) {
+            undo(nil)
+        } else if modifiers == redoShortcut.modifiers, keys.contains(String(redoShortcut.key.character)) {
+            redo(nil)
+        } else {
+            return false
+        }
+        return true
+    }
+
+    private func shortcutModifiers(_ flags: NSEvent.ModifierFlags) -> EventModifiers {
+        var modifiers: EventModifiers = []
+        if flags.contains(.control) { modifiers.insert(.control) }
+        if flags.contains(.option) { modifiers.insert(.option) }
+        if flags.contains(.shift) { modifiers.insert(.shift) }
+        if flags.contains(.command) { modifiers.insert(.command) }
+        return modifiers
+    }
+
+    override func doCommand(by selector: Selector) {
+        if let slashMenu, slashMenu.query != nil {
+            switch selector {
+            case #selector(moveUp(_:)):
+                slashMenu.moveSelection(by: -1)
+                return
+            case #selector(moveDown(_:)):
+                slashMenu.moveSelection(by: 1)
+                return
+            case #selector(insertNewline(_:)), #selector(insertTab(_:)):
+                if slashMenu.chooseSelected() { return }
+            case #selector(cancelOperation(_:)):
+                slashMenu.dismiss()
+                return
+            default:
+                break
+            }
+        }
+        super.doCommand(by: selector)
+    }
+
+    override func moveToRightEndOfLine(_ sender: Any?) {
+        let selection = selectedRange()
+        guard selection.length == 0, selection.location != NSNotFound, !hasMarkedText() else {
+            super.moveToRightEndOfLine(sender)
+            return
+        }
+        var lineEnd = selection.location
+        (string as NSString).getLineStart(nil, end: nil, contentsEnd: &lineEnd, for: selection)
+        super.moveToRightEndOfLine(sender)
+        if selectedRange().location > lineEnd {
+            // TextKit can skip concealed Markdown at the next line's start when choosing an insertion point.
+            let end = NSRange(location: lineEnd, length: 0)
+            setSelectedRange(end)
+            scrollRangeToVisible(end)
+        }
+    }
+
+    override func insertNewline(_ sender: Any?) {
+        if !hasMarkedText(), selectedRanges.count == 1,
+           let edit = (layoutManager as? MarkdownLayoutManager)?.returnEdit(at: selectedRange()) {
+            insertText(edit.replacement, replacementRange: edit.range)
+        } else {
+            super.insertNewline(sender)
+        }
+    }
+
+    override func insertText(_ text: Any, replacementRange: NSRange) {
+        let range = replacementRange.location == NSNotFound ? selectedRange() : replacementRange
+        if text as? String == "`", !hasMarkedText(), selectedRanges.count == 1,
+           let edit = (layoutManager as? MarkdownLayoutManager)?.fenceInsertion(at: range) {
+            super.insertText(edit.text, replacementRange: range)
+            if selectedRange().location == range.location + edit.text.utf16.count {
+                setSelectedRange(edit.caret)
+            }
+        } else {
+            super.insertText(text, replacementRange: replacementRange)
+        }
+    }
+
+    func insert(_ command: SlashCommand, replacing range: NSRange) {
+        guard NSMaxRange(range) <= string.utf16.count else { return }
+        let snippet = command.snippet
+        insertText(snippet.text, replacementRange: range)
+        setSelectedRange(NSRange(location: range.location + snippet.selection.location, length: snippet.selection.length))
+        window?.makeFirstResponder(self)
+    }
+
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        super.acceptableDragTypes + [.fileURL, .png, .tiff] +
+            NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let operation = super.draggingEntered(sender)
+        return acceptsImageDrop(sender.draggingPasteboard) ? .copy : operation
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let operation = super.draggingUpdated(sender)
+        return acceptsImageDrop(sender.draggingPasteboard) ? .copy : operation
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        acceptsImageDrop(sender.draggingPasteboard) || super.prepareForDragOperation(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let clipboard = sender.draggingPasteboard
+        guard acceptsImageDrop(clipboard), let layout = layoutManager as? MarkdownLayoutManager else {
+            return super.performDragOperation(sender)
+        }
+        let point = convert(sender.draggingLocation, from: nil)
+        let range = NSRange(location: characterIndexForInsertion(at: point), length: 0)
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [
+            .urlReadingFileURLsOnly: true, .urlReadingContentsConformToTypes: [UTType.image.identifier]
+        ]
+        let files = clipboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []
+        let markdown = files.compactMap { try? layout.images.importImage(from: $0) }
+        if !markdown.isEmpty {
+            insertText(markdown.joined(separator: "\n") + "\n", replacementRange: range)
+            return true
+        }
+        if let png = imageData(from: clipboard), let markdown = try? layout.images.savePNG(png) {
+            insertText(markdown + "\n", replacementRange: range)
+            return true
+        }
+        let promises = imagePromises(on: clipboard)
+        guard !promises.isEmpty else { return false }
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            return false
+        }
+        setSelectedRange(range)
+        for promise in promises {
+            promise.receivePromisedFiles(atDestination: directory, options: [:], operationQueue: .main) { [weak self] url, error in
+                MainActor.assumeIsolated {
+                    guard error == nil else { return }
+                    defer { try? FileManager.default.removeItem(at: url) }
+                    guard let self, self.window != nil,
+                          let markdown = try? layout.images.importImage(from: url) else { return }
+                    self.insertText(markdown + "\n", replacementRange: self.selectedRange())
+                }
+            }
+        }
+        return true
+    }
+
+    private func acceptsImageDrop(_ clipboard: NSPasteboard) -> Bool {
+        guard isEditable else { return false }
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [
+            .urlReadingFileURLsOnly: true, .urlReadingContentsConformToTypes: [UTType.image.identifier]
+        ]
+        return clipboard.canReadObject(forClasses: [NSURL.self], options: options) ||
+            clipboard.availableType(from: [.png, .tiff]) != nil || !imagePromises(on: clipboard).isEmpty
+    }
+
+    private func imagePromises(on clipboard: NSPasteboard) -> [NSFilePromiseReceiver] {
+        let promises = clipboard.readObjects(forClasses: [NSFilePromiseReceiver.self], options: nil) as? [NSFilePromiseReceiver] ?? []
+        return promises.filter { promise in
+            promise.fileTypes.contains { UTType($0)?.conforms(to: .image) == true }
+        }
+    }
+
+    private func imageData(from clipboard: NSPasteboard) -> Data? {
+        guard let image = NSImage(pasteboard: clipboard), let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
+        return bitmap.representation(using: .png, properties: [:])
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let menu = super.menu(for: event) else { return nil }
+        addContextMenuIcons(to: menu)
+        return menu
+    }
+
+    private static let contextMenuSymbols: [String: String] = [
+        "undo:": "arrow.uturn.backward",
+        "redo:": "arrow.uturn.forward",
+        "cut:": "scissors",
+        "copy:": "doc.on.doc",
+        "paste:": "clipboard",
+        "pasteAsPlainText:": "doc.on.clipboard",
+        "selectAll:": "selection.pin.in.out",
+        "orderFrontFontPanel:": "textformat",
+        "orderFrontColorPanel:": "paintpalette",
+        "showGuessPanel:": "textformat.abc",
+        "checkSpelling:": "checkmark.circle",
+        "toggleContinuousSpellChecking:": "character.cursor.ibeam",
+        "toggleGrammarChecking:": "text.magnifyingglass",
+        "toggleAutomaticSpellingCorrection:": "text.badge.checkmark",
+        "replaceQuotesInSelection:": "quote.bubble",
+        "replaceDashesInSelection:": "minus",
+        "replaceTextInSelection:": "arrow.left.arrow.right",
+        "orderFrontSubstitutionsPanel:": "list.bullet.rectangle",
+        "toggleSmartInsertDelete:": "doc.on.clipboard",
+        "toggleAutomaticQuoteSubstitution:": "quote.bubble",
+        "toggleAutomaticDashSubstitution:": "minus",
+        "toggleAutomaticLinkDetection:": "link",
+        "toggleAutomaticDataDetection:": "viewfinder",
+        "toggleAutomaticTextReplacement:": "arrow.left.arrow.right",
+        "uppercaseWord:": "textformat.size.larger",
+        "lowercaseWord:": "textformat.size.smaller",
+        "capitalizeWord:": "textformat",
+        "startSpeaking:": "speaker.wave.2",
+        "stopSpeaking:": "speaker.slash"
+    ]
+
+    private func addContextMenuIcons(to menu: NSMenu) {
+        for item in menu.items {
+            if item.image == nil, let action = item.action {
+                let name = NSStringFromSelector(action)
+                let symbol = name == "changeLayoutOrientation:"
+                    ? (item.tag == NSLayoutManager.TextLayoutOrientation.vertical.rawValue ? "arrow.up.and.down" : "arrow.left.and.right")
+                    : Self.contextMenuSymbols[name]
+                if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+            }
+            if let submenu = item.submenu { addContextMenuIcons(to: submenu) }
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.command), let layout = layoutManager as? MarkdownLayoutManager {
+            let position = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+            if let link = layout.link(at: position), let followLink {
+                followLink(link)
+                return
+            }
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func paste(_ sender: Any?) {
+        let clipboard = NSPasteboard.general
+        if clipboard.string(forType: .string) == nil,
+           let layout = layoutManager as? MarkdownLayoutManager,
+           let png = imageData(from: clipboard),
+           let markdown = try? layout.images.savePNG(png) {
+            insertText(markdown + "\n", replacementRange: selectedRange())
+        } else {
+            super.paste(sender)
+        }
+    }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(undo(_:)) { return isEditable && noteUndoManager.canUndo }
+        if item.action == #selector(redo(_:)) { return isEditable && noteUndoManager.canRedo }
+        if item.action == #selector(paste(_:)), isEditable,
+           NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil) {
+            return true
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard string.isEmpty, let font else { return }
+
+        let direction = (typingAttributes[.paragraphStyle] as? NSParagraphStyle)?.baseWritingDirection ?? .leftToRight
+        let area = CGRect(origin: textContainerOrigin, size: CGSize(width: textContainer?.size.width ?? bounds.width, height: bounds.height))
+        ("Start writing in Markdown…" as NSString).draw(in: area, withAttributes: [
+            .font: font, .foregroundColor: palette.secondaryColor,
+            .paragraphStyle: MarkdownLayoutManager.paragraphStyle(direction: direction)
+        ])
+    }
+}
+
+private final class HeadingGutterView: NSView {
+    weak var editor: NSTextView?
+    var onToggle: ((Int) -> Void)?
+
+    override var isFlipped: Bool { true }
+
+    func refresh() {
+        needsDisplay = true
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        guard let editor, let layout = editor.layoutManager as? MarkdownLayoutManager else { return }
+        let viewport = visibleRect.intersection(bounds)
+        let origin = convert(editor.textContainerOrigin, from: editor)
+        for region in layout.headingFoldRegions(in: viewport, at: origin) {
+            addCursorRect(region.rect, cursor: .arrow)
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        heading(at: convert(point, from: superview)) == nil ? nil : self
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if let id = heading(at: convert(event.locationInWindow, from: nil)) { onToggle?(id) }
+    }
+
+    private func heading(at point: NSPoint) -> Int? {
+        guard bounds.contains(point), let editor, let layout = editor.layoutManager as? MarkdownLayoutManager else { return nil }
+        return layout.headingFold(at: point, origin: convert(editor.textContainerOrigin, from: editor))
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let editor, let layout = editor.layoutManager as? MarkdownLayoutManager else { return }
+        let origin = convert(editor.textContainerOrigin, from: editor)
+        layout.drawHeadingLabels(in: dirtyRect, at: origin)
+    }
+}
+#endif

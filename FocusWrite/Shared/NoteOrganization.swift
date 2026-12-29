@@ -1,0 +1,91 @@
+import Foundation
+
+struct NoteFolder: Codable, Identifiable {
+    let id: UUID
+    var name: String
+    var parentID: UUID? = nil
+}
+
+struct NoteTag: Hashable, Codable, Identifiable {
+    let path: String
+    var id: String { path.precomposedStringWithCanonicalMapping.lowercased() }
+    var label: String { "#" + path }
+    var name: String { path.split(separator: "/").last.map(String.init) ?? path }
+
+    init?(_ input: String) {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = trimmed.hasPrefix("#") ? String(trimmed.dropFirst()) : trimmed
+        let parts = value.split(separator: "/", omittingEmptySubsequences: false).map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }
+        guard !parts.isEmpty, parts.allSatisfy({ part in
+            !part.isEmpty && !part.contains("#") && part.rangeOfCharacter(from: .controlCharacters) == nil
+        }) else { return nil }
+        path = parts.joined(separator: "/")
+    }
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        guard let tag = Self(value) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Invalid tag path"))
+        }
+        self = tag
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(path)
+    }
+
+    func includes(_ tag: NoteTag) -> Bool {
+        tag.id == id || tag.id.hasPrefix(id + "/")
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+struct NoteTagBranch: Identifiable {
+    let tag: NoteTag
+    let children: [NoteTagBranch]
+    var id: NoteTag { tag }
+
+    static func tree(for tags: [NoteTag]) -> [Self] {
+        func branches(_ paths: [[Substring]], under prefix: String) -> [Self] {
+            let groups = Dictionary(grouping: paths.filter { !$0.isEmpty }) {
+                $0[0].precomposedStringWithCanonicalMapping.lowercased()
+            }
+            return groups.values.compactMap { paths -> Self? in
+                guard let first = paths.first?.first, let tag = NoteTag(prefix + first) else { return nil }
+                let descendants = paths.map { Array($0.dropFirst()) }
+                return Self(tag: tag, children: branches(descendants, under: tag.path + "/"))
+            }
+            .sorted { $0.tag.name.localizedStandardCompare($1.tag.name) == .orderedAscending }
+        }
+        return branches(tags.map { $0.path.split(separator: "/") }, under: "")
+    }
+}
+
+enum NoteScope: Equatable {
+    case all, unfiled, folder(UUID), tag(NoteTag)
+}
+
+struct NoteOrganization: Codable {
+    var folders: [NoteFolder] = []
+    var placements: [UUID: UUID] = [:]
+    var tags: [UUID: [NoteTag]] = [:]
+}
+
+enum NoteOrganizationError: LocalizedError {
+    case emptyFolderName, duplicateFolderName, missingParent, unavailable
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyFolderName: "Enter a folder name."
+        case .duplicateFolderName: "A folder with that name already exists here."
+        case .missingParent: "The parent folder is no longer available."
+        case .unavailable: "FocusWrite couldn’t open the folders and tags for this library."
+        }
+    }
+}

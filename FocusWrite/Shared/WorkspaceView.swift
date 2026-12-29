@@ -1,0 +1,846 @@
+import SwiftUI
+
+struct WorkspaceView: View {
+    let store: NotesStore
+    @Bindable var preferences: EditorPreferences
+    #if os(macOS)
+    @Binding var showsFontPicker: Bool
+    var openMiniEditor: ((UUID) -> Void)?
+    #endif
+
+    @State private var deleteCandidate: Note?
+    @State private var deletionError: String?
+    @State private var browserSheet: BrowserSheet?
+    @State private var browserPath: [BrowserPage] = []
+    @State private var showsContentsSheet = false
+    @State private var finder = NoteFindSession()
+    @State private var librarySearch: NoteLibrarySearchMode?
+    @State private var pendingSearchResult: (Note, String?)?
+    @State private var tagsCandidate: Note?
+    @State private var pendingTagsCandidate: Note?
+    #if os(iOS)
+    @State private var showsSettings = false
+    @State private var opensSettingsOnDismiss = false
+    #endif
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    private var compactNavigation: Bool {
+        #if os(macOS)
+        false
+        #else
+        horizontalSizeClass == .compact
+        #endif
+    }
+
+    private var palette: EditorPalette { preferences.theme.palette }
+
+    private enum BrowserLayout {
+        case columns, noteList, sheet
+    }
+
+    private enum BrowserSheet: String, Identifiable {
+        case library, navigation
+        var id: Self { self }
+    }
+
+    private enum BrowserPage: Hashable {
+        case notes
+    }
+
+    private let libraryWidth: CGFloat = 182
+    private let noteListWidth: CGFloat = 224
+    private let dividerWidth: CGFloat = 1
+
+    private func browserLayout(for width: CGFloat) -> BrowserLayout {
+        if compactNavigation || width < 610 { return .sheet }
+        return width >= 820 ? .columns : .noteList
+    }
+
+    private var toolSize: CGSize {
+        #if os(macOS)
+        CGSize(width: 30, height: 28)
+        #else
+        CGSize(width: 42, height: 44)
+        #endif
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let layout = browserLayout(for: geometry.size.width)
+            let showsLibrary = preferences.showsLibrarySidebar && layout == .columns
+            let showsNotes = preferences.showsSidebar && layout != .sheet
+            let librarySpace = showsLibrary ? libraryWidth + dividerWidth : 0
+            let notesSpace = showsNotes ? noteListWidth + dividerWidth : 0
+            let editorWidth = geometry.size.width - librarySpace - notesSpace
+            let usesInlineContents = layout != .sheet && editorWidth >= 580
+            HStack(spacing: 0) {
+                if layout == .columns {
+                    sidebar(width: libraryWidth, isVisible: showsLibrary) {
+                        libraryPane(browse: browse)
+                    }
+                }
+                if layout != .sheet {
+                    sidebar(width: noteListWidth, isVisible: showsNotes) {
+                        noteListPane(isLeading: !showsLibrary)
+                    }
+                }
+
+                VStack(spacing: 0) {
+                    toolbar(layout: layout, showsLibrary: showsLibrary, showsNotes: showsNotes, usesInlineContents: usesInlineContents)
+                    if let id = store.selectedID {
+                        let tags = store.tags(for: id)
+                        if !tags.isEmpty {
+                            NoteTagStrip(tags: tags, palette: palette) { tag in browseTag(tag, layout: layout) }
+                        }
+                    }
+                    editor(usesInlineContents: usesInlineContents)
+                    statusBar
+                }
+                .background(palette.paper)
+            }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: preferences.showsSidebar)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: preferences.showsLibrarySidebar)
+        }
+        .foregroundStyle(palette.ink)
+        .tint(palette.accent)
+        #if os(macOS)
+        .ignoresSafeArea(.container, edges: .top)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            store.saveNow()
+        }
+        #endif
+        .background(palette.paper.ignoresSafeArea())
+        #if os(macOS)
+        .sheet(isPresented: $showsFontPicker) {
+            FontPicker(preferences: preferences)
+        }
+        #endif
+        .sheet(item: $browserSheet, onDismiss: browserDidDismiss) { sheet in
+            browser(sheet)
+                .foregroundStyle(palette.ink)
+                .tint(palette.accent)
+        }
+        #if os(iOS)
+        .sheet(isPresented: $showsSettings) {
+            SettingsView(preferences: preferences)
+        }
+        #endif
+        .sheet(item: $tagsCandidate) { note in
+            NoteTagEditor(store: store, note: note, palette: palette)
+        }
+        .sheet(item: $librarySearch, onDismiss: openPendingSearchResult) { mode in
+            NoteLibrarySearchView(notes: store.notes, mode: mode, palette: palette) { note, query in
+                pendingSearchResult = (note, query)
+            }
+        }
+        .preferredColorScheme(preferences.theme.colorScheme)
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { store.saveNow() }
+        }
+        .onChange(of: store.selectedID) { _, _ in
+            showsContentsSheet = false
+            if store.findRequest?.noteID != store.selectedID { finder.close(restoreFocus: false) }
+        }
+        .onChange(of: store.findRequest, initial: true) { _, request in
+            guard let request, let note = store.selectedNote, note.id == request.noteID else { return }
+            finder.open(query: request.query)
+            finder.update(source: note.text, reset: true)
+        }
+        .onDisappear { store.saveNow() }
+    }
+
+    private func sidebar<Content: View>(width: CGFloat, isVisible: Bool, @ViewBuilder content: () -> Content) -> some View {
+        let paneWidth = width + dividerWidth
+        return HStack(spacing: 0) {
+            content().frame(width: width)
+            Rectangle().fill(palette.rule).frame(width: dividerWidth)
+        }
+        .offset(x: isVisible ? 0 : -paneWidth)
+        .frame(width: isVisible ? paneWidth : 0, alignment: .leading)
+        .clipped()
+        .allowsHitTesting(isVisible)
+        .accessibilityHidden(!isVisible)
+    }
+
+    private func libraryPane(close: (() -> Void)? = nil, browse: @escaping (NoteScope) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 4) {
+                paneTitle("Library")
+                Spacer(minLength: 0)
+                if let close {
+                    toolButton("Close Library", icon: "xmark", action: close)
+                        .keyboardShortcut(.cancelAction)
+                } else {
+                    toolButton("Hide Library Sidebar", icon: "sidebar.left") { preferences.showsLibrarySidebar = false }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, close == nil ? libraryTopPadding : 14)
+            libraryContent(browse: browse)
+        }
+        .background(palette.sidebar)
+    }
+
+    private var libraryTopPadding: CGFloat {
+        #if os(macOS)
+        44
+        #else
+        14
+        #endif
+    }
+
+    private func libraryContent(browse: @escaping (NoteScope) -> Void) -> some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                NoteBrowserSections(store: store, palette: palette, browse: browse) { id in
+                    self.browse(.folder(id))
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Rectangle().fill(palette.rule).frame(height: dividerWidth)
+            settingsButton
+                .padding(8)
+        }
+        .background(palette.sidebar)
+    }
+
+    private func noteListPane(isLeading: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                paneTitle(store.scopeTitle)
+                    .lineLimit(1)
+                    .help(store.scopeTitle)
+                Spacer(minLength: 0)
+                noteListOptions
+                newNoteButton
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 52)
+            #if os(macOS)
+            .padding(.top, isLeading ? libraryTopPadding : 0)
+            #endif
+            Rectangle().fill(palette.rule).frame(height: dividerWidth)
+            noteList
+        }
+        .background(palette.paper)
+    }
+
+    private var noteList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 3) {
+                    let notes = preferences.noteListSort.sorted(store.visibleNotes)
+                    if notes.isEmpty {
+                        Text("No notes")
+                            .font(.subheadline)
+                            .foregroundStyle(palette.secondary)
+                            .padding(8)
+                    }
+                    ForEach(notes) { note in
+                        noteRow(note)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+            }
+            .onChange(of: store.selectedID, initial: true) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
+            .onChange(of: store.scope) { _, _ in
+                if let id = store.selectedID { proxy.scrollTo(id) }
+            }
+        }
+        .alert(deleteAction + "?", isPresented: Binding(
+            get: { deleteCandidate != nil },
+            set: { if !$0 { deleteCandidate = nil } }
+        ), presenting: deleteCandidate) { note in
+            Button(deleteAction, role: .destructive) {
+                do {
+                    try store.deleteNote(note.id, sort: preferences.noteListSort)
+                } catch {
+                    deletionError = error.localizedDescription
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { note in
+            Text(note.title)
+        }
+        .alert("Couldn’t Delete Note", isPresented: Binding(
+            get: { deletionError != nil },
+            set: { if !$0 { deletionError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(deletionError ?? "")
+        }
+    }
+
+    private func paneTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 15, weight: .semibold))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var noteListOptions: some View {
+        Menu {
+            Toggle("Compact List", isOn: $preferences.compactNoteList)
+            Picker("Sort By", selection: $preferences.noteListSort) {
+                ForEach(NoteListSort.allCases, id: \.self) { sort in
+                    Text(sort.rawValue).tag(sort)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: toolSize.width, height: toolSize.height)
+        }
+        #if os(macOS)
+        .menuIndicator(.hidden)
+        .menuStyle(.borderlessButton)
+        #endif
+        .fixedSize()
+        .help("Note List Options")
+        .accessibilityLabel("Note List Options")
+    }
+
+    private var newNoteButton: some View {
+        toolButton("New Note", icon: "plus") {
+            store.createNote()
+            browserSheet = nil
+        }
+    }
+
+    @ViewBuilder
+    private func browser(_ sheet: BrowserSheet) -> some View {
+        switch sheet {
+        case .library:
+            libraryPane(close: { browserSheet = nil }) { scope in
+                browse(scope)
+                browserSheet = nil
+            }
+            #if os(macOS)
+            .frame(width: 310, height: 420)
+            #endif
+        case .navigation:
+            NavigationStack(path: $browserPath) {
+                libraryContent { scope in
+                    browse(scope)
+                    browserPath = [.notes]
+                }
+                .background(palette.sidebar)
+                .navigationTitle("Library")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        closeBrowserButton
+                    }
+                }
+                .navigationDestination(for: BrowserPage.self) { _ in
+                    noteList
+                        .background(palette.paper)
+                        .navigationTitle(store.scopeTitle)
+                        #if os(iOS)
+                        .navigationBarTitleDisplayMode(.inline)
+                        #endif
+                        .toolbar {
+                            ToolbarItemGroup(placement: .primaryAction) {
+                                noteListOptions
+                                newNoteButton
+                                closeBrowserButton
+                            }
+                        }
+                }
+            }
+            #if os(macOS)
+            .frame(width: 380, height: 430)
+            #endif
+        }
+    }
+
+    private var closeBrowserButton: some View {
+        toolButton("Close Notes Browser", icon: "xmark") { browserSheet = nil }
+            .keyboardShortcut(.cancelAction)
+    }
+
+    private var deleteAction: String {
+        #if os(macOS)
+        "Move to Trash"
+        #else
+        "Delete Note"
+        #endif
+    }
+
+    private func noteRow(_ note: Note) -> some View {
+        let isSelected = note.id == store.selectedID
+        let tags = store.tags(for: note.id)
+        return Button {
+            #if os(macOS)
+            if let openMiniEditor, let event = NSApp.currentEvent,
+               event.type == .leftMouseUp, event.clickCount == 2 {
+                openMiniEditor(note.id)
+                return
+            }
+            #endif
+            store.select(note.id)
+            browserSheet = nil
+        } label: {
+            Group {
+                if preferences.compactNoteList {
+                    noteTitle(note, isSelected: isSelected)
+                } else {
+                    detailedNoteRow(note, tags: tags, isSelected: isSelected)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 9)
+            .padding(.vertical, preferences.compactNoteList ? 5 : 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: isSelected))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .contextMenu {
+            noteActions(note)
+                .labelStyle(.titleAndIcon)
+        }
+        .id(note.id)
+    }
+
+    private func noteTitle(_ note: Note, isSelected: Bool) -> some View {
+        Text(note.title)
+            .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+            .lineLimit(1)
+    }
+
+    private func detailedNoteRow(_ note: Note, tags: [NoteTag], isSelected: Bool) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: "doc.text")
+                .font(.system(size: 13))
+                .foregroundStyle(isSelected ? palette.accent : palette.secondary)
+                .padding(.top, 1)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                noteTitle(note, isSelected: isSelected)
+                Text(note.modified, format: .dateTime.month(.abbreviated).day().year())
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.secondary)
+                if !tags.isEmpty {
+                    HStack(spacing: 4) {
+                        ForEach(tags.prefix(2)) { tag in
+                            NoteTagPill(tag: tag, palette: palette, showsFullPath: false)
+                        }
+                        if tags.count > 2 {
+                            Text("+\(tags.count - 2)")
+                                .font(.caption2)
+                                .foregroundStyle(palette.secondary)
+                                .fixedSize()
+                                .accessibilityLabel("\(tags.count - 2) more tags")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func noteActions(_ note: Note) -> some View {
+        #if os(macOS)
+        if let openMiniEditor {
+            Button("Mini Editor", systemImage: "macwindow") { openMiniEditor(note.id) }
+            Divider()
+        }
+        #endif
+        if store.organizationLoadError == nil {
+            Menu("Move to Folder", systemImage: "folder") {
+                Button("Unfiled", systemImage: store.folderID(for: note.id) == nil ? "checkmark" : "tray") {
+                    store.moveNote(note.id, to: nil)
+                }
+                ForEach(store.folders) { folder in
+                    Button(store.folderPath(for: folder), systemImage: store.folderID(for: note.id) == folder.id ? "checkmark" : "folder") {
+                        store.moveNote(note.id, to: folder.id)
+                    }
+                }
+            }
+            Button("Edit Tags…", systemImage: "tag") { editTags(note) }
+            Divider()
+        }
+        Button(deleteAction, systemImage: "trash", role: .destructive) {
+            deleteCandidate = note
+        }
+    }
+
+    private func browse(_ scope: NoteScope) {
+        store.browse(scope, sort: preferences.noteListSort)
+    }
+
+    private func browseTag(_ tag: NoteTag, layout: BrowserLayout) {
+        browse(.tag(tag))
+        if layout == .sheet { showCompactNoteList() }
+        else { preferences.showsSidebar = true }
+    }
+
+    private func showCompactNoteList() {
+        browserPath = [.notes]
+        browserSheet = .navigation
+    }
+
+    private func editTags(_ note: Note) {
+        if browserSheet != nil {
+            pendingTagsCandidate = note
+            browserSheet = nil
+            return
+        }
+        tagsCandidate = note
+    }
+
+    private func browserDidDismiss() {
+        if let pendingTagsCandidate {
+            tagsCandidate = pendingTagsCandidate
+            self.pendingTagsCandidate = nil
+        }
+        #if os(iOS)
+        if opensSettingsOnDismiss {
+            opensSettingsOnDismiss = false
+            showsSettings = true
+        }
+        #endif
+    }
+
+    private func toolbar(layout: BrowserLayout, showsLibrary: Bool, showsNotes: Bool, usesInlineContents: Bool) -> some View {
+        let isCompact = layout == .sheet
+        return HStack(spacing: isCompact ? 3 : 6) {
+            toolButton(
+                layout == .columns ? (showsLibrary ? "Hide Library Sidebar" : "Show Library Sidebar") : "Show Library",
+                icon: "sidebar.left", isActive: showsLibrary
+            ) {
+                switch layout {
+                case .columns: preferences.showsLibrarySidebar.toggle()
+                case .noteList: browserSheet = .library
+                case .sheet:
+                    browserPath = []
+                    browserSheet = .navigation
+                }
+            }
+            toolButton(isCompact ? "Show Notes" : showsNotes ? "Hide Notes Sidebar" : "Show Notes Sidebar",
+                       icon: "list.bullet", isActive: showsNotes) {
+                if isCompact { showCompactNoteList() }
+                else { preferences.showsSidebar.toggle() }
+            }
+
+            if let note = store.selectedNote {
+                Text(note.title)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
+                    .foregroundStyle(palette.secondary)
+                    .padding(.leading, 4)
+            }
+
+            #if os(macOS)
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(WindowDragGesture())
+                .accessibilityHidden(true)
+            #else
+            Spacer(minLength: 0)
+            #endif
+
+            searchMenu
+            widthMenu
+            if !isCompact {
+                Rectangle()
+                    .fill(palette.rule)
+                    .frame(width: 1, height: 18)
+                    .padding(.horizontal, 3)
+            }
+
+            toolButton("Paragraph Focus", icon: "scope", isActive: preferences.dimsParagraphs) {
+                preferences.dimsParagraphs.toggle()
+            }
+            toolButton("Typewriter Mode", isActive: preferences.typewriterMode) {
+                preferences.typewriterMode.toggle()
+            } icon: {
+                TypewriterIcon()
+                    .stroke(style: StrokeStyle(lineWidth: 1.15, lineCap: .round, lineJoin: .round))
+                    .frame(width: 17, height: 17)
+            }
+            let showsContents = usesInlineContents && preferences.showsContents
+            toolButton(showsContents ? "Hide Table of Contents" : "Show Table of Contents",
+                       icon: "sidebar.right", isActive: showsContents) {
+                if usesInlineContents {
+                    preferences.showsContents.toggle()
+                } else {
+                    showsContentsSheet = true
+                }
+            }
+            .disabled(store.selectedNote == nil)
+            .keyboardShortcut(WritingShortcut.contents.keyboardShortcut)
+        }
+        .frame(height: 52)
+        #if os(macOS)
+        .padding(.leading, showsLibrary || showsNotes ? 16 : 80)
+        #else
+        .padding(.leading, isCompact ? 8 : 14)
+        #endif
+        .padding(.trailing, isCompact ? 8 : 15)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(palette.rule).frame(height: 1)
+        }
+        #if os(macOS)
+        .background {
+            palette.paper.gesture(WindowDragGesture())
+        }
+        #endif
+    }
+
+    private var searchMenu: some View {
+        Menu {
+            Button("Find in Note") { _ = performShortcut(.find) }
+                .disabled(store.selectedNote == nil)
+                .keyboardShortcut(WritingShortcut.find.keyboardShortcut)
+            Button("Search All Notes") { _ = performShortcut(.searchNotes) }
+                .keyboardShortcut(WritingShortcut.searchNotes.keyboardShortcut)
+            Button("Open Note by Title") { _ = performShortcut(.quickOpen) }
+                .keyboardShortcut(WritingShortcut.quickOpen.keyboardShortcut)
+        } label: {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: toolSize.width, height: toolSize.height)
+        }
+        #if os(macOS)
+        .menuIndicator(.hidden)
+        .menuStyle(.borderlessButton)
+        #endif
+        .fixedSize()
+        .accessibilityLabel("Search Notes")
+        .help("Search Notes")
+    }
+
+    private func performShortcut(_ shortcut: WritingShortcut) -> Bool {
+        switch shortcut {
+        case .find:
+            guard let note = store.selectedNote else { return false }
+            finder.open()
+            finder.update(source: note.text)
+        case .searchNotes: librarySearch = .allNotes
+        case .quickOpen: librarySearch = .titles
+        default: return false
+        }
+        return true
+    }
+
+    private func openPendingSearchResult() {
+        guard let (note, query) = pendingSearchResult else { return }
+        pendingSearchResult = nil
+        if query == nil { finder.close(restoreFocus: false) }
+        store.openSearchResult(note, query: query)
+    }
+
+    private var settingsButton: some View {
+        #if os(macOS)
+        SettingsLink { settingsLabel }
+        .buttonStyle(SurfaceButtonStyle(palette: palette))
+        #else
+        Button {
+            if browserSheet == nil {
+                showsSettings = true
+            } else {
+                opensSettingsOnDismiss = true
+                browserSheet = nil
+            }
+        } label: {
+            settingsLabel
+        }
+        .buttonStyle(SurfaceButtonStyle(palette: palette))
+        #endif
+    }
+
+    private var settingsLabel: some View {
+        Label("Settings", systemImage: "gearshape")
+            .font(.subheadline)
+            .frame(maxWidth: .infinity, minHeight: toolSize.height, alignment: .leading)
+            .padding(.horizontal, 8)
+            .contentShape(Rectangle())
+    }
+
+    private var widthMenu: some View {
+        Menu {
+            Picker("Writing Width", selection: $preferences.width) {
+                ForEach(WritingWidth.allCases) { width in
+                    Text(width.rawValue).tag(width)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Image(systemName: "arrow.left.and.right")
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: toolSize.width, height: toolSize.height)
+        }
+        #if os(macOS)
+        .menuIndicator(.hidden)
+        .menuStyle(.borderlessButton)
+        #endif
+        .fixedSize()
+        .help("Writing Width")
+        .accessibilityLabel("Writing Width")
+        .accessibilityValue(preferences.width.rawValue)
+    }
+
+    @ViewBuilder
+    private func editor(usesInlineContents: Bool) -> some View {
+        if let note = store.selectedNote {
+            OutlinedWritingSurface(
+                source: note.text,
+                imageDirectory: store.directory,
+                preferences: preferences,
+                usesInlineContents: usesInlineContents,
+                showsContentsSheet: $showsContentsSheet,
+                headingRequest: store.headingRequest.flatMap { $0.noteID == note.id ? $0 : nil },
+                openNoteLink: { file, heading in store.openNoteLink(file, heading: heading) },
+                finder: finder, onShortcut: performShortcut
+            ) { text in
+                store.updateText(text, for: note.id)
+            }
+            .id(note.id)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 12) {
+                if store.scope != .all {
+                    Text(store.scopeTitle)
+                        .font(.headline)
+                        .foregroundStyle(palette.secondary)
+                }
+                Button("New Note", systemImage: "plus", action: store.createNote)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var statusBar: some View {
+        HStack(spacing: 6) {
+            if let error = store.saveError {
+                Label("Couldn’t save", systemImage: "exclamationmark.circle")
+                    .help(error)
+                Button("Retry", action: store.saveNow)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(palette.accent)
+            } else if let error = store.loadError {
+                Label("Some notes couldn’t be opened", systemImage: "exclamationmark.circle")
+                    .help(error)
+            } else if let error = store.organizationLoadError {
+                Label("Couldn’t open folders and tags", systemImage: "exclamationmark.circle")
+                    .help(error)
+            } else if store.selectedNote != nil {
+                Label(
+                    store.isSaving ? "Saving…" : "Saved",
+                    systemImage: store.isSaving ? "ellipsis" : "checkmark"
+                )
+            }
+
+            Spacer()
+
+            if let note = store.selectedNote {
+                if store.organizationLoadError == nil {
+                    Button {
+                        editTags(note)
+                    } label: {
+                        Image(systemName: "tag")
+                            .frame(width: 26, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SurfaceButtonStyle(palette: palette))
+                    .help("Edit Tags")
+                    .accessibilityLabel("Edit Tags")
+                }
+                NoteStatisticsButton(note: note, palette: palette)
+                    .id(note.id)
+            }
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(palette.secondary)
+        .padding(.horizontal, 19)
+        .frame(height: 32)
+        .overlay(alignment: .top) {
+            Rectangle().fill(palette.rule).frame(height: 1)
+        }
+    }
+
+    private func toolButton(
+        _ title: String, icon: String, isActive: Bool? = nil, action: @escaping () -> Void
+    ) -> some View {
+        toolButton(title, isActive: isActive, action: action) {
+            Image(systemName: icon).font(.system(size: 14, weight: .medium))
+        }
+    }
+
+    private func toolButton<Icon: View>(
+        _ title: String, isActive: Bool?, action: @escaping () -> Void, @ViewBuilder icon: () -> Icon
+    ) -> some View {
+        Button(action: action) {
+            icon()
+                .foregroundStyle(isActive == true ? palette.accent : palette.ink)
+                .frame(width: toolSize.width, height: toolSize.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: isActive == true))
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isActive == true ? .isSelected : [])
+    }
+}
+
+private struct TypewriterIcon: Shape {
+    func path(in rect: CGRect) -> Path {
+        let scale = min(rect.width, rect.height) / 18
+        let transform = CGAffineTransform(scaleX: scale, y: scale)
+            .concatenating(CGAffineTransform(translationX: rect.midX - 9 * scale, y: rect.midY - 9 * scale))
+        var path = Path()
+        path.move(to: CGPoint(x: 5, y: 7))
+        path.addLine(to: CGPoint(x: 5, y: 1.5))
+        path.addLine(to: CGPoint(x: 13, y: 1.5))
+        path.addLine(to: CGPoint(x: 13, y: 7))
+        path.move(to: CGPoint(x: 7, y: 4))
+        path.addLine(to: CGPoint(x: 11, y: 4))
+        path.addRoundedRect(in: CGRect(x: 1.5, y: 7, width: 15, height: 9.5), cornerSize: CGSize(width: 2, height: 2))
+        for x in [5, 9, 13] {
+            path.move(to: CGPoint(x: Double(x), y: 10.5))
+            path.addLine(to: CGPoint(x: Double(x) + 0.6, y: 10.5))
+        }
+        path.move(to: CGPoint(x: 6, y: 13.5))
+        path.addLine(to: CGPoint(x: 12, y: 13.5))
+        return path.applying(transform)
+    }
+}
+
+struct SurfaceButtonStyle: ButtonStyle {
+    let palette: EditorPalette
+    var isActive = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        Surface(configuration: configuration, palette: palette, isActive: isActive)
+    }
+
+    private struct Surface: View {
+        let configuration: Configuration
+        let palette: EditorPalette
+        let isActive: Bool
+        @State private var isHovered = false
+
+        var body: some View {
+            configuration.label
+                .background {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(isActive || configuration.isPressed ? palette.selected :
+                            isHovered ? palette.hover : .clear)
+                }
+                .onHover { isHovered = $0 }
+        }
+    }
+}
+
