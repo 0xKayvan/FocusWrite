@@ -63,6 +63,7 @@ enum WritingFontRole: String, CaseIterable, Identifiable {
 @Observable
 final class EditorPreferences {
     static let systemMonospace = "System Monospace"
+    private static let defaultWritingFont = "Avenir Next"
 
     var width: WritingWidth {
         didSet { defaults.set(width.rawValue, forKey: "writingWidth") }
@@ -128,13 +129,13 @@ final class EditorPreferences {
         self.defaults = defaults
         width = defaults.string(forKey: "writingWidth").flatMap(WritingWidth.init(rawValue:)) ?? .medium
         writingDirection = defaults.string(forKey: "writingDirection").flatMap(WritingDirection.init(rawValue:)) ?? .automatic
-        let bodyFamily = defaults.string(forKey: "writingFont") ?? Self.systemMonospace
+        let bodyFamily = defaults.string(forKey: "writingFont") ?? Self.defaultWritingFont
         let bodySize = WritingFontRole.body.validatedSize(defaults.object(forKey: "writingFontSize") as? Double)
             ?? WritingFontRole.body.defaultSize()
         fontFamily = bodyFamily
         fontSize = bodySize
         bodyWeightID = defaults.string(forKey: "writingFontWeight")
-        let headingFamily = defaults.string(forKey: "headingFont") ?? bodyFamily
+        let headingFamily = defaults.string(forKey: "headingFont") ?? Self.defaultWritingFont
         let headingSize = WritingFontRole.heading.validatedSize(defaults.object(forKey: "headingFontSize") as? Double)
             ?? WritingFontRole.heading.defaultSize(bodySize: bodySize)
         let codeSize = WritingFontRole.code.validatedSize(defaults.object(forKey: "codeFontSize") as? Double)
