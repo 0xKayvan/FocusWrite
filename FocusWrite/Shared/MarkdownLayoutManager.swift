@@ -1,3 +1,5 @@
+import CoreText
+
 #if os(macOS)
 import AppKit
 #else
@@ -62,6 +64,7 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     @MainActor weak var outline: HeadingOutline?
 
     private static let linkDestination = NSAttributedString.Key("FocusWriteLinkDestination")
+    private static let highlightBackground = NSAttributedString.Key("FocusWriteHighlightBackground")
     private static let headingGutterWidth: CGFloat = 30
     private static let quoteInset: CGFloat = 15
 
@@ -332,7 +335,8 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             let format = paragraphs.format(at: position, in: nsText)
             let elementFonts = format.usesPersianFont ? persianFonts : fonts
             if let content = element.content, content.length > 0, let style = element.style {
-                apply(style, to: content, in: storage, fonts: elementFonts, palette: palette,
+                let styledRange = style == .highlight && raw ? element.source : content
+                apply(style, to: styledRange, in: storage, fonts: elementFonts, palette: palette,
                       raw: raw, dimmed: isDimmed, direction: format.direction)
             }
             if let destination = element.destination, let content = element.content {
@@ -550,7 +554,8 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         case .strike:
             storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
         case .highlight:
-            storage.addAttribute(.backgroundColor, value: palette.accentColor.withAlphaComponent(dimmed ? 0.10 : 0.24), range: range)
+            storage.addAttribute(Self.highlightBackground, value: palette.accentColor.withAlphaComponent(dimmed ? 0.10 : 0.24),
+                                 range: range)
         case .script(let superscript):
             var runs: [(EditorFont, NSRange)] = []
             storage.enumerateAttribute(.font, in: range) { value, run, _ in
@@ -796,6 +801,7 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
                 context.restoreGState()
             }
         }
+        drawHighlights(for: glyphsToShow, at: origin)
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
         if let match = searchMatch, let storage = textStorage, NSMaxRange(match) <= storage.length,
            let context = graphicsContext, let container = textContainers.first, let color = searchColor {
@@ -808,6 +814,57 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
                     context.fill(rect.offsetBy(dx: origin.x, dy: origin.y))
                 }
                 context.restoreGState()
+            }
+        }
+    }
+
+    private func drawHighlights(for glyphsToShow: NSRange, at origin: CGPoint) {
+        guard glyphsToShow.length > 0, let storage = textStorage, let context = graphicsContext else { return }
+        let visible = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        let documentRange = NSRange(location: 0, length: storage.length)
+        let padding: CGFloat = 2
+        context.saveGState()
+        defer { context.restoreGState() }
+        storage.enumerateAttribute(Self.highlightBackground, in: visible) { value, partialRange, _ in
+            guard let color = value as? EditorColor else { return }
+            var range = partialRange
+            _ = storage.attribute(Self.highlightBackground, at: partialRange.location, longestEffectiveRange: &range, in: documentRange)
+            let highlightGlyphs = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let visibleHighlight = NSIntersectionRange(highlightGlyphs, glyphsToShow)
+            guard visibleHighlight.length > 0 else { return }
+            context.setFillColor(color.cgColor)
+            enumerateLineFragments(forGlyphRange: visibleHighlight) { [self] line, _, container, lineGlyphs, _ in
+                let glyphs = NSIntersectionRange(highlightGlyphs, lineGlyphs)
+                let characters = NSIntersectionRange(range, characterRange(forGlyphRange: glyphs, actualGlyphRange: nil))
+                let end = NSMaxRange(characters)
+                let concealed = hiddenCharacters.rangeView(of: characters.location..<end)
+                let text = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: characters))
+                // Concealed Markdown contributes neither ink nor height to the highlight.
+                for hidden in concealed.reversed() {
+                    text.deleteCharacters(in: NSRange(location: hidden.lowerBound - characters.location, length: hidden.count))
+                }
+                guard text.length > 0 else { return }
+                let textLine = CTLineCreateWithAttributedString(text)
+                let ink = CTLineGetBoundsWithOptions(textLine, .useGlyphPathBounds)
+                guard !ink.isEmpty else { return }
+                let first: Int
+                if let hidden = concealed.first, hidden.lowerBound == characters.location {
+                    first = hidden.upperBound
+                } else {
+                    first = characters.location
+                }
+                let baseline = line.minY + location(forGlyphAt: glyphIndexForCharacter(at: first)).y
+                enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                                        in: container) { rect, _ in
+                    guard rect.width > 0 else { return }
+                    let left = max(0, rect.minX - padding)
+                    let right = min(container.size.width, rect.maxX + padding)
+                    guard right > left else { return }
+                    let box = CGRect(x: origin.x + left, y: origin.y + baseline - ink.maxY - padding,
+                                     width: right - left, height: ink.height + 2 * padding)
+                    context.addPath(CGPath(roundedRect: box, cornerWidth: 3, cornerHeight: 3, transform: nil))
+                    context.fillPath()
+                }
             }
         }
     }
