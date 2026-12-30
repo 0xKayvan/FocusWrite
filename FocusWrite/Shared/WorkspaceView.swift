@@ -81,6 +81,7 @@ struct WorkspaceView: View {
     private let libraryWidth: CGFloat = 182
     private let noteListWidth: CGFloat = 224
     private let noteHeaderSpacing: CGFloat = 4
+    private let noteRowSpacing: CGFloat = 3
     private let dividerWidth: CGFloat = 1
     private let headerHeight: CGFloat = 52
     #if os(macOS)
@@ -289,7 +290,7 @@ struct WorkspaceView: View {
     private var noteList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 3) {
+                LazyVStack(alignment: .leading, spacing: noteRowSpacing) {
                     let notes = preferences.noteListSort.sorted(store.visibleNotes)
                     if notes.isEmpty {
                         Text(emptyScopeMessage)
@@ -297,8 +298,18 @@ struct WorkspaceView: View {
                             .foregroundStyle(browserPalette.secondary)
                             .padding(8)
                     }
-                    ForEach(notes) { note in
+                    ForEach(Array(notes.enumerated()), id: \.element.id) { index, note in
+                        let hasNextNote = index + 1 < notes.count
                         noteRow(note)
+                            .padding(.bottom, hasNextNote ? noteRowSpacing + dividerWidth : 0)
+                            .background(alignment: .bottom) {
+                                if hasNextNote, note.id != store.selectedID, notes[index + 1].id != store.selectedID {
+                                    Rectangle().fill(browserPalette.rule)
+                                        .frame(height: dividerWidth)
+                                        .padding(.horizontal, 8)
+                                }
+                            }
+                            .id(note.id)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -484,13 +495,13 @@ struct WorkspaceView: View {
             .padding(.vertical, preferences.compactNoteList ? 5 : 8)
             .contentShape(Rectangle())
         }
-        .buttonStyle(SurfaceButtonStyle(palette: browserPalette, isActive: isSelected))
+        .buttonStyle(SurfaceButtonStyle(palette: browserPalette, isActive: isSelected,
+                                       highlightVerticalOutset: noteRowSpacing + dividerWidth))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .contextMenu {
             noteActions(note)
                 .labelStyle(.titleAndIcon)
         }
-        .id(note.id)
     }
 
     private func noteTitle(_ note: Note, isSelected: Bool) -> some View {
@@ -966,12 +977,14 @@ private struct TypewriterIcon: Shape {
 struct SurfaceButtonStyle: ButtonStyle {
     let palette: EditorPalette
     var isActive = false
+    var highlightVerticalOutset: CGFloat = 0
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background {
                 RoundedRectangle(cornerRadius: 6)
                     .fill(isActive || configuration.isPressed ? palette.selected : .clear)
+                    .padding(.vertical, -highlightVerticalOutset)
             }
     }
 }
