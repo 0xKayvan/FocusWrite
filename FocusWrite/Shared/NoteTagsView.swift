@@ -95,8 +95,7 @@ struct NoteTagEditor: View {
                             Button {
                                 tags.removeAll { $0 == tag }
                             } label: {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 10, weight: .semibold))
+                                Lucide.image("x", size: 13)
                                     .frame(width: 30, height: 28)
                                     .contentShape(Rectangle())
                             }

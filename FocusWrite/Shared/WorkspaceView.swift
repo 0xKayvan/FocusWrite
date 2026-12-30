@@ -78,7 +78,12 @@ struct WorkspaceView: View {
 
     private let libraryWidth: CGFloat = 182
     private let noteListWidth: CGFloat = 224
+    private let noteHeaderSpacing: CGFloat = 4
     private let dividerWidth: CGFloat = 1
+    private let headerHeight: CGFloat = 52
+    #if os(macOS)
+    private let windowControlsInset: CGFloat = 80
+    #endif
 
     private func browserLayout(for width: CGFloat) -> BrowserLayout {
         if compactNavigation || width < 610 { return .sheet }
@@ -100,10 +105,11 @@ struct WorkspaceView: View {
     private var workspace: some View {
         GeometryReader { geometry in
             let layout = browserLayout(for: geometry.size.width)
-            let showsLibrary = preferences.showsLibrarySidebar && layout == .columns
             let showsNotes = preferences.showsSidebar && layout != .sheet
+            let showsLibrary = showsNotes && preferences.showsLibrarySidebar && layout == .columns
             let librarySpace = showsLibrary ? libraryWidth + dividerWidth : 0
-            let notesSpace = showsNotes ? noteListWidth + dividerWidth : 0
+            let notesWidth = noteListWidth + (showsLibrary ? 0 : toolSize.width + noteHeaderSpacing)
+            let notesSpace = showsNotes ? notesWidth + dividerWidth : 0
             let editorWidth = geometry.size.width - librarySpace - notesSpace
             let usesInlineContents = layout != .sheet && editorWidth >= 580
             HStack(spacing: 0) {
@@ -113,13 +119,13 @@ struct WorkspaceView: View {
                     }
                 }
                 if layout != .sheet {
-                    sidebar(width: noteListWidth, isVisible: showsNotes) {
-                        noteListPane(isLeading: !showsLibrary)
+                    sidebar(width: notesWidth, isVisible: showsNotes) {
+                        noteListPane(layout: layout, showsLibrary: showsLibrary)
                     }
                 }
 
                 VStack(spacing: 0) {
-                    toolbar(layout: layout, showsLibrary: showsLibrary, showsNotes: showsNotes, usesInlineContents: usesInlineContents)
+                    toolbar(layout: layout, showsNotes: showsNotes, usesInlineContents: usesInlineContents)
                     if let id = store.selectedID, store.status(for: id) == .active {
                         let tags = store.tags(for: id)
                         if !tags.isEmpty {
@@ -205,13 +211,16 @@ struct WorkspaceView: View {
                 paneTitle("Library")
                 Spacer(minLength: 0)
                 if let close {
-                    toolButton("Close Library", icon: "xmark", action: close)
+                    toolButton("Close Library", icon: "x", action: close)
                         .keyboardShortcut(.cancelAction)
                 } else {
-                    toolButton("Hide Library Sidebar", icon: "sidebar.left") { preferences.showsLibrarySidebar = false }
+                    toolButton("Hide Library Sidebar", icon: "panel-left-close") {
+                        preferences.showsLibrarySidebar = false
+                    }
                 }
             }
             .padding(.horizontal, 12)
+            .frame(height: toolSize.height)
             .padding(.top, close == nil ? libraryTopPadding : 14)
             libraryContent(browse: browse)
         }
@@ -243,9 +252,23 @@ struct WorkspaceView: View {
         .background(palette.sidebar)
     }
 
-    private func noteListPane(isLeading: Bool) -> some View {
+    private func headerRule(_ palette: EditorPalette) -> some View {
+        Rectangle().fill(palette.rule).frame(height: dividerWidth)
+    }
+
+    private func noteListPane(layout: BrowserLayout, showsLibrary: Bool) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 4) {
+            HStack(spacing: noteHeaderSpacing) {
+                if !showsLibrary {
+                    toolButton(layout == .columns ? "Show Library Sidebar" : "Show Library",
+                               icon: "panel-left-open") {
+                        if layout == .columns {
+                            preferences.showsLibrarySidebar = true
+                        } else {
+                            browserSheet = .library
+                        }
+                    }
+                }
                 paneTitle(store.scopeTitle)
                     .lineLimit(1)
                     .help(store.scopeTitle)
@@ -253,12 +276,14 @@ struct WorkspaceView: View {
                 noteListOptions
                 noteListAction
             }
-            .padding(.horizontal, 12)
-            .frame(height: 52)
             #if os(macOS)
-            .padding(.top, isLeading ? libraryTopPadding : 0)
+            .padding(.leading, showsLibrary ? 12 : windowControlsInset)
+            #else
+            .padding(.leading, 12)
             #endif
-            Rectangle().fill(palette.rule).frame(height: dividerWidth)
+            .padding(.trailing, 12)
+            .frame(height: headerHeight)
+            .overlay(alignment: .bottom) { headerRule(palette) }
             noteList
         }
         .background(palette.paper)
@@ -352,9 +377,7 @@ struct WorkspaceView: View {
             }
             .pickerStyle(.inline)
         } label: {
-            Image(systemName: "ellipsis.circle")
-                .font(.system(size: 14, weight: .medium))
-                .frame(width: toolSize.width, height: toolSize.height)
+            WorkspaceMenuIcon(name: "layout-list", size: toolSize, color: palette.ink)
         }
         #if os(macOS)
         .menuIndicator(.hidden)
@@ -433,7 +456,7 @@ struct WorkspaceView: View {
     }
 
     private var closeBrowserButton: some View {
-        toolButton("Close Notes Browser", icon: "xmark") { browserSheet = nil }
+        toolButton("Close Notes Browser", icon: "x") { browserSheet = nil }
             .keyboardShortcut(.cancelAction)
     }
 
@@ -481,8 +504,7 @@ struct WorkspaceView: View {
 
     private func detailedNoteRow(_ note: Note, tags: [NoteTag], isSelected: Bool) -> some View {
         HStack(alignment: .top, spacing: 9) {
-            Image(systemName: "doc.text")
-                .font(.system(size: 13))
+            Lucide.image("file-text")
                 .foregroundStyle(isSelected ? palette.accent : palette.secondary)
                 .padding(.top, 1)
                 .accessibilityHidden(true)
@@ -520,40 +542,52 @@ struct WorkspaceView: View {
     @ViewBuilder private func noteActions(_ note: Note) -> some View {
         let status = store.status(for: note.id)
         if status.deletedAt != nil {
-            Button("Restore Note", systemImage: "arrow.uturn.backward") { restore(note) }
-            Button("Delete Permanently…", systemImage: "trash", role: .destructive) {
+            Button { restore(note) } label: { Lucide.label("Restore Note", "undo-2") }
+            Button(role: .destructive) {
                 noteRemoval = .permanentlyDelete(note)
+            } label: {
+                Lucide.label("Delete Permanently…", "trash")
             }
         } else {
             #if os(macOS)
             if let openMiniEditor {
-                Button("Mini Editor", systemImage: "macwindow") { openMiniEditor(note.id) }
+                Button { openMiniEditor(note.id) } label: { Lucide.label("Mini Editor", "app-window") }
                 Divider()
             }
             #endif
             if status == .active {
                 if store.organizationLoadError == nil {
-                    Menu("Move to Folder", systemImage: "folder") {
-                        Button("Unfiled", systemImage: store.folderID(for: note.id) == nil ? "checkmark" : "tray") {
+                    Menu {
+                        Button {
                             store.moveNote(note.id, to: nil)
+                        } label: {
+                            Lucide.label("Unfiled", store.folderID(for: note.id) == nil ? "check" : "inbox")
                         }
                         ForEach(store.folders) { folder in
-                            Button(store.folderPath(for: folder), systemImage: store.folderID(for: note.id) == folder.id ? "checkmark" : "folder") {
+                            Button {
                                 store.moveNote(note.id, to: folder.id)
+                            } label: {
+                                Lucide.label(store.folderPath(for: folder), store.folderID(for: note.id) == folder.id ? "check" : "folder")
                             }
                         }
+                    } label: {
+                        Lucide.label("Move to Folder", "folder")
                     }
-                    Button("Edit Tags…", systemImage: "tag") { editTags(note) }
+                    Button { editTags(note) } label: { Lucide.label("Edit Tags…", "tag") }
                     Divider()
                 }
-                Button("Archive Note", systemImage: "archivebox") {
+                Button {
                     performNoteAction { try store.archiveNote(note.id, sort: preferences.noteListSort) }
+                } label: {
+                    Lucide.label("Archive Note", "archive")
                 }
             } else {
-                Button("Unarchive Note", systemImage: "arrow.uturn.backward") { restore(note) }
+                Button { restore(note) } label: { Lucide.label("Unarchive Note", "undo-2") }
             }
-            Button("Move to Trash", systemImage: "trash", role: .destructive) {
+            Button(role: .destructive) {
                 noteRemoval = .moveToTrash(note)
+            } label: {
+                Lucide.label("Move to Trash", "trash")
             }
         }
     }
@@ -600,25 +634,17 @@ struct WorkspaceView: View {
         #endif
     }
 
-    private func toolbar(layout: BrowserLayout, showsLibrary: Bool, showsNotes: Bool, usesInlineContents: Bool) -> some View {
+    private func toolbar(layout: BrowserLayout, showsNotes: Bool, usesInlineContents: Bool) -> some View {
         let isCompact = layout == .sheet
         return HStack(spacing: isCompact ? 3 : 6) {
-            toolButton(
-                layout == .columns ? (showsLibrary ? "Hide Library Sidebar" : "Show Library Sidebar") : "Show Library",
-                icon: "sidebar.left", isActive: showsLibrary
-            ) {
-                switch layout {
-                case .columns: preferences.showsLibrarySidebar.toggle()
-                case .noteList: browserSheet = .library
-                case .sheet:
-                    browserPath = []
-                    browserSheet = .navigation
+            if isCompact {
+                toolButton("Browse Notes", icon: "panel-left") { showCompactNoteList() }
+            } else {
+                toolButton(showsNotes ? "Hide Sidebars" : "Show Sidebars",
+                           icon: showsNotes ? "expand" : "shrink", isActive: !showsNotes) {
+                    if !showsNotes { preferences.showsLibrarySidebar = true }
+                    preferences.showsSidebar = !showsNotes
                 }
-            }
-            toolButton(isCompact ? "Show Notes" : showsNotes ? "Hide Notes Sidebar" : "Show Notes Sidebar",
-                       icon: "list.bullet", isActive: showsNotes) {
-                if isCompact { showCompactNoteList() }
-                else { preferences.showsSidebar.toggle() }
             }
 
             if let note = store.selectedNote {
@@ -648,7 +674,7 @@ struct WorkspaceView: View {
                         .padding(.horizontal, 3)
                 }
 
-                toolButton("Paragraph Focus", icon: "scope", isActive: preferences.dimsParagraphs) {
+                toolButton("Paragraph Focus", icon: "focus", isActive: preferences.dimsParagraphs) {
                     preferences.dimsParagraphs.toggle()
                 }
                 toolButton("Typewriter Mode", isActive: preferences.typewriterMode) {
@@ -660,7 +686,7 @@ struct WorkspaceView: View {
                 }
                 let showsContents = usesInlineContents && preferences.showsContents
                 toolButton(showsContents ? "Hide Table of Contents" : "Show Table of Contents",
-                           icon: "sidebar.right", isActive: showsContents) {
+                           icon: "panel-right", isActive: showsContents) {
                     if usesInlineContents {
                         preferences.showsContents.toggle()
                     } else {
@@ -671,16 +697,14 @@ struct WorkspaceView: View {
                 .keyboardShortcut(WritingShortcut.contents.keyboardShortcut)
             }
         }
-        .frame(height: 52)
+        .frame(height: headerHeight)
         #if os(macOS)
-        .padding(.leading, showsLibrary || showsNotes ? 16 : 80)
+        .padding(.leading, showsNotes ? 16 : windowControlsInset)
         #else
         .padding(.leading, isCompact ? 8 : 14)
         #endif
         .padding(.trailing, isCompact ? 8 : 15)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(palette.rule).frame(height: 1)
-        }
+        .overlay(alignment: .bottom) { headerRule(palette) }
         #if os(macOS)
         .background {
             palette.paper.gesture(WindowDragGesture())
@@ -698,9 +722,7 @@ struct WorkspaceView: View {
             Button("Open Note by Title") { _ = performShortcut(.quickOpen) }
                 .keyboardShortcut(WritingShortcut.quickOpen.keyboardShortcut)
         } label: {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 14, weight: .medium))
-                .frame(width: toolSize.width, height: toolSize.height)
+            WorkspaceMenuIcon(name: "search-sparkles", size: toolSize, color: palette.ink)
         }
         #if os(macOS)
         .menuIndicator(.hidden)
@@ -751,7 +773,7 @@ struct WorkspaceView: View {
     }
 
     private var settingsLabel: some View {
-        Label("Settings", systemImage: "gearshape")
+        Lucide.label("Settings", "settings")
             .font(.subheadline)
             .frame(maxWidth: .infinity, minHeight: toolSize.height, alignment: .leading)
             .padding(.horizontal, 8)
@@ -767,9 +789,7 @@ struct WorkspaceView: View {
             }
             .pickerStyle(.inline)
         } label: {
-            Image(systemName: "arrow.left.and.right")
-                .font(.system(size: 14, weight: .medium))
-                .frame(width: toolSize.width, height: toolSize.height)
+            WorkspaceMenuIcon(name: "ruler-dimension-line", size: toolSize, color: palette.ink)
         }
         #if os(macOS)
         .menuIndicator(.hidden)
@@ -800,7 +820,9 @@ struct WorkspaceView: View {
             }
             .id(note.id)
         } else if store.scope == .archive {
-            ContentUnavailableView("No archived notes", systemImage: "archivebox")
+            ContentUnavailableView {
+                Lucide.label("No archived notes", "archive", size: 42)
+            }
         } else {
             VStack(spacing: 12) {
                 if store.scope != .all {
@@ -808,7 +830,7 @@ struct WorkspaceView: View {
                         .font(.headline)
                         .foregroundStyle(palette.secondary)
                 }
-                Button("New Note", systemImage: "plus", action: store.createNote)
+                Button(action: store.createNote) { Lucide.label("New Note", "plus") }
             }
         }
     }
@@ -816,44 +838,44 @@ struct WorkspaceView: View {
     @ViewBuilder private var trashDetail: some View {
         if let note = store.selectedNote, let expiration = store.trashExpirationDate(for: note.id) {
             ContentUnavailableView {
-                Label("Note in Trash", systemImage: "trash")
+                Lucide.label("Note in Trash", "trash", size: 42)
             } description: {
                 Text("Scheduled for permanent deletion on \(expiration, format: .dateTime.month(.wide).day().year()).")
             } actions: {
-                Button("Restore Note", systemImage: "arrow.uturn.backward") { restore(note) }
+                Button { restore(note) } label: { Lucide.label("Restore Note", "undo-2") }
                 Button("Delete Permanently…", role: .destructive) { noteRemoval = .permanentlyDelete(note) }
             }
         } else {
-            ContentUnavailableView("Trash is empty", systemImage: "trash",
-                                   description: Text("Deleted notes stay here for 30 days."))
+            ContentUnavailableView {
+                Lucide.label("Trash is empty", "trash", size: 42)
+            } description: {
+                Text("Deleted notes stay here for 30 days.")
+            }
         }
     }
 
     private var statusBar: some View {
         HStack(spacing: 6) {
             if let error = store.saveError {
-                Label("Couldn’t save", systemImage: "exclamationmark.circle")
+                Lucide.label("Couldn’t save", "circle-exclamation-point", size: 13)
                     .help(error)
                 Button("Retry", action: store.saveNow)
                     .buttonStyle(.plain)
                     .foregroundStyle(palette.accent)
             } else if let error = store.loadError {
-                Label("Some notes couldn’t be opened", systemImage: "exclamationmark.circle")
+                Lucide.label("Some notes couldn’t be opened", "circle-exclamation-point", size: 13)
                     .help(error)
             } else if let error = store.organizationLoadError {
-                Label("Couldn’t open note organization", systemImage: "exclamationmark.circle")
+                Lucide.label("Couldn’t open note organization", "circle-exclamation-point", size: 13)
                     .help(error)
             } else if let error = store.trashCleanupError {
-                Label("Couldn’t remove expired notes", systemImage: "exclamationmark.circle")
+                Lucide.label("Couldn’t remove expired notes", "circle-exclamation-point", size: 13)
                     .help(error)
                 Button("Retry") { store.purgeExpiredTrash() }
                     .buttonStyle(.plain)
                     .foregroundStyle(palette.accent)
             } else if store.scope != .trash, store.selectedNote != nil {
-                Label(
-                    store.isSaving ? "Saving…" : "Saved",
-                    systemImage: store.isSaving ? "ellipsis" : "checkmark"
-                )
+                Lucide.label(store.isSaving ? "Saving…" : "Saved", store.isSaving ? "ellipsis" : "check", size: 13)
             }
 
             Spacer()
@@ -863,7 +885,7 @@ struct WorkspaceView: View {
                     Button {
                         editTags(note)
                     } label: {
-                        Image(systemName: "tag")
+                        Lucide.image("tag", size: 13)
                             .frame(width: 26, height: 24)
                             .contentShape(Rectangle())
                     }
@@ -888,7 +910,7 @@ struct WorkspaceView: View {
         _ title: String, icon: String, isActive: Bool? = nil, action: @escaping () -> Void
     ) -> some View {
         toolButton(title, isActive: isActive, action: action) {
-            Image(systemName: icon).font(.system(size: 14, weight: .medium))
+            Lucide.image(icon)
         }
     }
 
@@ -905,6 +927,19 @@ struct WorkspaceView: View {
         .help(title)
         .accessibilityLabel(title)
         .accessibilityAddTraits(isActive == true ? .isSelected : [])
+    }
+}
+
+private struct WorkspaceMenuIcon: View {
+    let name: String
+    let size: CGSize
+    let color: Color
+    @Environment(\.self) private var environment
+
+    var body: some View {
+        // Native menu labels can display the source pixels of a custom template image.
+        Lucide.image(name, tint: color.resolve(in: environment).cgColor)
+            .frame(width: size.width, height: size.height)
     }
 }
 

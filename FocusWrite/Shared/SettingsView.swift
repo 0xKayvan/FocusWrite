@@ -322,11 +322,11 @@ private struct FocusSettingsView: View {
             Toggle("Typewriter Mode", isOn: $preferences.typewriterMode)
             Divider().overlay(palette.rule)
             #if os(macOS)
-            Toggle("Show Library Sidebar", isOn: $preferences.showsLibrarySidebar)
-            Toggle("Show Notes Sidebar", isOn: $preferences.showsSidebar)
+            Toggle("Show Sidebars", isOn: $preferences.showsSidebar)
+            Toggle("Show Library Beside Notes", isOn: $preferences.showsLibrarySidebar)
             #else
-            Toggle("Show Library on Wide Screens", isOn: $preferences.showsLibrarySidebar)
-            Toggle("Show Notes List on Wide Screens", isOn: $preferences.showsSidebar)
+            Toggle("Show Sidebars on Wide Screens", isOn: $preferences.showsSidebar)
+            Toggle("Show Library Beside Notes", isOn: $preferences.showsLibrarySidebar)
             #endif
         }
     }

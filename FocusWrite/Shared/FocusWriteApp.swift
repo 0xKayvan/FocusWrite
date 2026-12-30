@@ -46,13 +46,7 @@ private struct WritingCommands: Commands {
 
     var body: some Commands {
         CommandMenu("Writing") {
-            Toggle("Show Sidebars", isOn: Binding(
-                get: { preferences.showsSidebar || preferences.showsLibrarySidebar },
-                set: { visible in
-                    preferences.showsSidebar = visible
-                    preferences.showsLibrarySidebar = visible
-                }
-            ))
+            Toggle("Show Sidebars", isOn: $preferences.showsSidebar)
                 .keyboardShortcut(DesktopCommandShortcut.sidebar.shortcut)
 
             Picker("Writing Width", selection: $preferences.width) {
