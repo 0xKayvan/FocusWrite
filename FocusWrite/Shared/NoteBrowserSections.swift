@@ -220,7 +220,7 @@ private struct FolderBranchRow: View {
                     Label {
                         Text(folder.name).lineLimit(1)
                     } icon: {
-                        Lucide.image("folder")
+                        Lucide.image(selected ? "folder-open" : "folder")
                             .foregroundStyle(selected ? palette.accent : palette.secondary)
                     }
                     .font(.subheadline.weight(selected ? .semibold : .regular))
