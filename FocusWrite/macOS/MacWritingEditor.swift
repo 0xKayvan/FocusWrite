@@ -86,6 +86,7 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
     private var scrollScheduled = false
     private let caretScrollAnimator = TypewriterScrollAnimator()
     private var needsTextResize = false
+    private var lastViewportSize: NSSize = .zero
     private var textScrollOffsetOnExit: CGFloat?
     private var preservedScrollAnchor: MarkdownLayoutManager.ViewportAnchor?
     private var needsFocus = false
@@ -170,6 +171,8 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
         let focusChanged = dimsParagraphs != self.dimsParagraphs
         if modeChanged {
             textScrollOffsetOnExit = typewriterMode ? nil : contentView.bounds.minY - editor.textContainerOrigin.y
+        } else if geometryChanged {
+            preserveTypewriterReadingPosition()
         }
         writingWidth = width
         self.writingDirection = writingDirection
@@ -196,7 +199,12 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
         if geometryChanged {
             caretScrollAnimator.stop()
             updateInsets()
-            scheduleCaretScroll()
+            if typewriterMode, window != nil {
+                needsTextResize = true
+                updateCaretScroll(animated: false)
+            } else {
+                scheduleCaretScroll()
+            }
         }
     }
 
@@ -303,9 +311,23 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
         scheduleCaretScroll()
     }
 
+    override func setFrameSize(_ newSize: NSSize) {
+        if newSize != frame.size {
+            preserveTypewriterReadingPosition()
+        }
+        super.setFrameSize(newSize)
+    }
+
     override func layout() {
         super.layout()
-        if updateInsets() || markdownLayout.previewWidthChanged {
+        let viewport = contentView.bounds.size
+        let viewportChanged = viewport != lastViewportSize
+        lastViewportSize = viewport
+        let insetsChanged = updateInsets()
+        if typewriterMode, viewportChanged || insetsChanged {
+            needsTextResize = true
+            updateCaretScroll(animated: false)
+        } else if insetsChanged || markdownLayout.previewWidthChanged {
             scheduleCaretScroll()
         }
         gutter.frame = contentView.frame
@@ -452,14 +474,38 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
         scrollScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            let refreshInsertionPoint = self.needsTextResize
-            self.adjustScrollForCaret(animated: animated && !refreshInsertionPoint)
-            if refreshInsertionPoint {
-                // AppKit can retain the caret's old frame after the text container moves.
-                self.editor.updateInsertionPointStateAndRestartTimer(true)
-            }
+            self.updateCaretScroll(animated: animated)
             self.scrollScheduled = false
         }
+    }
+
+    private func updateCaretScroll(animated: Bool) {
+        let refreshInsertionPoint = needsTextResize
+        adjustScrollForCaret(animated: animated && !refreshInsertionPoint)
+        if refreshInsertionPoint {
+            // AppKit can retain the caret's old frame after the text container moves.
+            editor.updateInsertionPointStateAndRestartTimer(true)
+        }
+    }
+
+    private func preserveTypewriterReadingPosition() {
+        guard typewriterMode, window != nil, lastViewportSize.width > 0, !scrollScheduled,
+              !caretScrollAnimator.isAnimating, preservedScrollAnchor == nil else { return }
+
+        let viewport = contentView.bounds
+        let insertion = NSRange(location: NSMaxRange(editor.selectedRange()), length: 0)
+        if let midpoint = caretMidpoint(at: insertion) {
+            let centered = constrainedScrollOrigin(y: midpoint - viewport.height / 2)
+            if abs(centered.y - viewport.minY) <= 1 { return }
+        }
+        preservedScrollAnchor = markdownLayout.viewportAnchor(at: viewport.minY - editor.textContainerOrigin.y)
+    }
+
+    private func caretMidpoint(at insertion: NSRange) -> CGFloat? {
+        guard let window = editor.window else { return nil }
+        let rect = editor.firstRect(forCharacterRange: insertion, actualRange: nil)
+        guard rect.height > 0 else { return nil }
+        return editor.convert(window.convertFromScreen(rect), from: nil).midY
     }
 
     private func adjustScrollForCaret(animated: Bool) {
@@ -490,17 +536,16 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
             return
         }
 
-        guard let window = editor.window else { return }
+        guard editor.window != nil else { return }
         let insertion = NSRange(location: NSMaxRange(selection), length: 0)
         // AppKit places the insertion point on the correct side of a soft wrap.
-        var screenRect = editor.firstRect(forCharacterRange: insertion, actualRange: nil)
-        if screenRect.height == 0 {
+        var midpoint = caretMidpoint(at: insertion)
+        if midpoint == nil {
             editor.scrollRangeToVisible(insertion)
-            screenRect = editor.firstRect(forCharacterRange: insertion, actualRange: nil)
+            midpoint = caretMidpoint(at: insertion)
         }
-        guard screenRect.height > 0 else { return }
-        let caret = editor.convert(window.convertFromScreen(screenRect), from: nil)
-        scrollVertically(to: caret.midY - contentView.bounds.height / 2, animated: animated)
+        guard let midpoint else { return }
+        scrollVertically(to: midpoint - contentView.bounds.height / 2, animated: animated)
     }
 
     private func scrollVertically(to y: CGFloat, animated: Bool = false) {

@@ -26,6 +26,8 @@ final class TypewriterScrollAnimator {
     private var motion: Motion?
     private var timer: Timer?
 
+    var isAnimating: Bool { motion != nil }
+
     func animate(from start: CGFloat, to target: CGFloat) {
         guard motion?.target != target else { return }
         let now = ProcessInfo.processInfo.systemUptime
