@@ -121,7 +121,7 @@ enum DesktopCommandShortcut: String, CaseIterable {
     var shortcut: KeyboardShortcut {
         switch self {
         case .newNote: KeyboardShortcut("n")
-        case .sidebar: KeyboardShortcut("s", modifiers: [.command, .option])
+        case .sidebar: KeyboardShortcut("/")
         case .chooseFont: KeyboardShortcut("t")
         case .increaseFontSize: KeyboardShortcut("=")
         case .decreaseFontSize: KeyboardShortcut("-")
