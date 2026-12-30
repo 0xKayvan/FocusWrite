@@ -21,7 +21,7 @@ struct NoteBrowserSections<Settings: View>: View {
         var parent: NoteFolder?
     }
 
-    private var librarySections: some View {
+    private func librarySections(revealTag: @escaping (NoteTag) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(spacing: sidebarRowSpacing) {
                 scopeButton("All Notes", icon: "notebook-text", scope: .all)
@@ -38,7 +38,7 @@ struct NoteBrowserSections<Settings: View>: View {
                 VStack(alignment: .leading, spacing: sidebarRowSpacing) {
                     sectionHeading("Tags")
                     ForEach(branches) { branch in
-                        TagBranchRow(branch: branch, store: store, palette: palette, browse: browse) { tag in
+                        TagBranchRow(branch: branch, store: store, palette: palette, browse: browse, reveal: revealTag) { tag in
                             tagIconCandidate = tag
                         }
                     }
@@ -99,11 +99,13 @@ struct NoteBrowserSections<Settings: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                librarySections
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    librarySections { proxy.scrollTo($0) }
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             sectionRule
             settings()
@@ -286,6 +288,7 @@ private struct TagBranchRow: View {
     let palette: EditorPalette
     var indentation: CGFloat = 0
     let browse: (NoteScope) -> Void
+    let reveal: (NoteTag) -> Void
     let editIcon: (NoteTag) -> Void
     @State private var isExpanded = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -331,14 +334,28 @@ private struct TagBranchRow: View {
                     .padding(.leading, indentation)
                 }
             }
+            .id(branch.tag)
             if isExpanded && !branch.children.isEmpty {
                 VStack(alignment: .leading, spacing: sidebarRowSpacing) {
                     ForEach(branch.children) { child in
                         TagBranchRow(branch: child, store: store, palette: palette, indentation: indentation + Self.childIndent,
-                                     browse: browse, editIcon: editIcon)
+                                     browse: browse, reveal: reveal, editIcon: editIcon)
                     }
                 }
                 .transition(.opacity)
+            }
+        }
+        .onChange(of: store.tagSelectionRequest, initial: true) { _, request in
+            guard case .tag(let tag) = store.scope else { return }
+            if selected {
+                reveal(branch.tag)
+            } else if !isExpanded && branch.tag.includes(tag) {
+                withAnimation(reduceMotion ? nil : branchAnimation, completionCriteria: .removed) {
+                    isExpanded = true
+                } completion: {
+                    guard store.tagSelectionRequest == request, store.scope == .tag(tag) else { return }
+                    reveal(tag)
+                }
             }
         }
     }

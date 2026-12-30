@@ -73,6 +73,7 @@ final class NotesStore {
     private(set) var trashCleanupError: String?
     private(set) var headingRequest: NoteHeadingRequest?
     private(set) var findRequest: NoteFindRequest?
+    private(set) var tagSelectionRequest = UUID()
     private(set) var scope: NoteScope = .all
     private var organization = NoteOrganization()
 
@@ -175,6 +176,7 @@ final class NotesStore {
 
     func browse(_ scope: NoteScope, sort: NoteListSort? = nil) {
         self.scope = scope
+        if case .tag = scope { tagSelectionRequest = UUID() }
         if let selectedID, includes(selectedID) { return }
         let visible = visibleNotes
         changeSelection(to: (sort?.sorted(visible) ?? visible).first?.id)
