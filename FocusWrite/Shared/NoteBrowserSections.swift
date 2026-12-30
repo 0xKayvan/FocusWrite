@@ -10,6 +10,7 @@ struct NoteBrowserSections<Settings: View>: View {
     let selectNewFolder: (UUID) -> Void
     @ViewBuilder let settings: () -> Settings
 
+    @State private var tagIconCandidate: NoteTag?
     @State private var folderEditor: FolderEditorRequest?
     @State private var folderToRemove: NoteFolder?
 
@@ -36,7 +37,9 @@ struct NoteBrowserSections<Settings: View>: View {
                 VStack(alignment: .leading, spacing: sidebarRowSpacing) {
                     sectionHeading("Tags")
                     ForEach(branches) { branch in
-                        TagBranchRow(branch: branch, store: store, palette: palette, browse: browse)
+                        TagBranchRow(branch: branch, store: store, palette: palette, browse: browse) { tag in
+                            tagIconCandidate = tag
+                        }
                     }
                 }
             }
@@ -105,6 +108,11 @@ struct NoteBrowserSections<Settings: View>: View {
                 .padding(8)
         }
         .background(palette.sidebar)
+        .sheet(item: $tagIconCandidate) { tag in
+            TagIconPicker(tag: tag, selected: Lucide.tagIcon(store.tagIcon(for: tag)), palette: palette) { icon in
+                store.setTagIcon(icon == Lucide.defaultTagIcon ? nil : icon, for: tag)
+            }
+        }
         .sheet(item: $folderEditor) { request in
             FolderNameEditor(folder: request.folder, parent: request.parent, palette: palette) { name in
                 if let folder = request.folder {
@@ -246,6 +254,7 @@ private struct TagBranchRow: View {
     let palette: EditorPalette
     var indentation: CGFloat = 0
     let browse: (NoteScope) -> Void
+    let editIcon: (NoteTag) -> Void
     @State private var isExpanded = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -257,7 +266,7 @@ private struct TagBranchRow: View {
                 Button {
                     browse(.tag(branch.tag))
                 } label: {
-                    Lucide.label(branch.tag.name, Lucide.defaultTagIcon)
+                    Lucide.label(branch.tag.name, Lucide.tagIcon(store.tagIcon(for: branch.tag)))
                         .font(.subheadline.weight(selected ? .semibold : .regular))
                         .foregroundStyle(selected ? palette.accent : palette.ink)
                         .lineLimit(1)
@@ -270,6 +279,10 @@ private struct TagBranchRow: View {
                 .accessibilityLabel(branch.tag.label)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .help(branch.tag.label)
+                .contextMenu {
+                    Button { editIcon(branch.tag) } label: { Lucide.label("Change Tag Icon…", "shapes") }
+                        .disabled(store.organizationLoadError != nil)
+                }
 
                 if !branch.children.isEmpty {
                     Button {
@@ -290,7 +303,7 @@ private struct TagBranchRow: View {
                 VStack(alignment: .leading, spacing: sidebarRowSpacing) {
                     ForEach(branch.children) { child in
                         TagBranchRow(branch: child, store: store, palette: palette, indentation: indentation + Self.childIndent,
-                                     browse: browse)
+                                     browse: browse, editIcon: editIcon)
                     }
                 }
                 .transition(.opacity)

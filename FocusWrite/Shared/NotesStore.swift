@@ -439,6 +439,18 @@ final class NotesStore {
         organization.tags[id] ?? []
     }
 
+    func tagIcon(for tag: NoteTag) -> String? {
+        organization.tagIcons?[tag.id]
+    }
+
+    func setTagIcon(_ icon: String?, for tag: NoteTag) {
+        guard organizationLoadError == nil, tagIcon(for: tag) != icon else { return }
+        var icons = organization.tagIcons ?? [:]
+        icons[tag.id] = icon
+        organization.tagIcons = icons.isEmpty ? nil : icons
+        saveOrganization()
+    }
+
     func createFolder(named name: String, in parentID: UUID? = nil) throws -> UUID {
         if let parentID, !organization.folders.contains(where: { $0.id == parentID }) {
             throw NoteOrganizationError.missingParent

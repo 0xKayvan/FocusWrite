@@ -86,6 +86,7 @@ struct NoteOrganization: Codable {
     var placements: [UUID: UUID] = [:]
     var tags: [UUID: [NoteTag]] = [:]
     var statuses: [UUID: NoteStatus]?
+    var tagIcons: [String: String]?
 
     mutating func setStatus(_ status: NoteStatus, for id: UUID) {
         if status == .active {

@@ -129,7 +129,7 @@ struct WorkspaceView: View {
                     if let id = store.selectedID, store.status(for: id) == .active {
                         let tags = store.tags(for: id)
                         if !tags.isEmpty {
-                            NoteTagStrip(tags: tags, palette: palette) { tag in browseTag(tag, layout: layout) }
+                            NoteTagStrip(tags: tags, store: store, palette: palette) { tag in browseTag(tag, layout: layout) }
                         }
                     }
                     editor(usesInlineContents: usesInlineContents)
@@ -507,7 +507,7 @@ struct WorkspaceView: View {
                 if !tags.isEmpty {
                     HStack(spacing: 4) {
                         ForEach(tags.prefix(2)) { tag in
-                            NoteTagPill(tag: tag, palette: palette, showsFullPath: false)
+                            NoteTagPill(tag: tag, palette: palette, icon: store.tagIcon(for: tag), showsFullPath: false)
                         }
                         if tags.count > 2 {
                             Text("+\(tags.count - 2)")

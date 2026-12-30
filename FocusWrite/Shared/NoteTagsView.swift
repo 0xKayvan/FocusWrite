@@ -3,23 +3,29 @@ import SwiftUI
 struct NoteTagPill: View {
     let tag: NoteTag
     let palette: EditorPalette
+    var icon: String? = nil
     var showsFullPath = true
 
     var body: some View {
-        Text(showsFullPath ? tag.label : "#" + tag.name)
-            .font(.caption.weight(.medium))
-            .lineLimit(1)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .foregroundStyle(palette.accent)
-            .background(palette.accent.opacity(0.13), in: Capsule())
-            .accessibilityLabel(tag.label)
-            .help(tag.label)
+        Label {
+            Text(showsFullPath ? tag.path : tag.name).lineLimit(1)
+        } icon: {
+            Lucide.image(Lucide.tagIcon(icon), size: 12)
+        }
+        .labelStyle(.titleAndIcon)
+        .font(.caption.weight(.medium))
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .foregroundStyle(palette.accent)
+        .background(palette.accent.opacity(0.13), in: Capsule())
+        .accessibilityLabel(tag.label)
+        .help(tag.label)
     }
 }
 
 struct NoteTagStrip: View {
     let tags: [NoteTag]
+    let store: NotesStore
     let palette: EditorPalette
     let browse: (NoteTag) -> Void
 
@@ -28,7 +34,7 @@ struct NoteTagStrip: View {
             HStack(spacing: 6) {
                 ForEach(tags) { tag in
                     Button { browse(tag) } label: {
-                        NoteTagPill(tag: tag, palette: palette)
+                        NoteTagPill(tag: tag, palette: palette, icon: store.tagIcon(for: tag))
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Show notes with this tag")
@@ -90,7 +96,7 @@ struct NoteTagEditor: View {
                 VStack(alignment: .leading, spacing: 7) {
                     ForEach(tags) { tag in
                         HStack {
-                            NoteTagPill(tag: tag, palette: palette)
+                            NoteTagPill(tag: tag, palette: palette, icon: store.tagIcon(for: tag))
                             Spacer(minLength: 0)
                             Button {
                                 tags.removeAll { $0 == tag }
@@ -143,5 +149,87 @@ struct NoteTagEditor: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+struct TagIconPicker: View {
+    let tag: NoteTag
+    let selected: String
+    let palette: EditorPalette
+    let choose: (String) -> Void
+
+    @State private var search = ""
+    @Environment(\.dismiss) private var dismiss
+
+    private var results: [String] {
+        let words = search.split(whereSeparator: { $0.isWhitespace || $0 == "-" }).map { $0.lowercased() }
+        guard !words.isEmpty else { return Lucide.names }
+        return Lucide.names.filter { name in words.allSatisfy { name.contains($0) } }
+    }
+
+    var body: some View {
+        let results = results
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Choose Icon for \(tag.label)")
+                    .font(.headline)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            HStack(spacing: 8) {
+                Lucide.image("search")
+                    .foregroundStyle(palette.secondary)
+                    .accessibilityHidden(true)
+                TextField("Search icons", text: $search)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+            }
+            Button { select(Lucide.defaultTagIcon) } label: {
+                Lucide.label("Use Default", Lucide.defaultTagIcon)
+                    .padding(6)
+            }
+            .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: selected == Lucide.defaultTagIcon))
+            .accessibilityAddTraits(selected == Lucide.defaultTagIcon ? .isSelected : [])
+
+            if results.isEmpty {
+                Text("No matching icons")
+                    .foregroundStyle(palette.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 5)], spacing: 5) {
+                        ForEach(results, id: \.self) { name in
+                            let title = name.replacingOccurrences(of: "-", with: " ").capitalized
+                            Button { select(name) } label: {
+                                Lucide.image(name, size: 22)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: selected == name))
+                            .help(title)
+                            .accessibilityLabel(title)
+                            .accessibilityAddTraits(selected == name ? .isSelected : [])
+                        }
+                    }
+                }
+            }
+        }
+        .padding(18)
+        #if os(macOS)
+        .frame(width: 440, height: 430)
+        #else
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        #endif
+        .foregroundStyle(palette.ink)
+        .tint(palette.accent)
+        .background(palette.paper)
+    }
+
+    private func select(_ icon: String) {
+        choose(icon)
+        dismiss()
     }
 }
