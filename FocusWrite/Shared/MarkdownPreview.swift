@@ -103,14 +103,16 @@ struct MarkdownPreview {
     }
 
     static func table(
-        _ row: MarkdownDocument.TableRow, width: CGFloat, font: EditorFont, palette: EditorPalette, dimmed: Bool
+        _ row: MarkdownDocument.TableRow, width: CGFloat, fonts: EditorFonts, palette: EditorPalette, dimmed: Bool
     ) -> Self {
         let inset = min(8, width / CGFloat(row.cells.count) / 4)
         let totalWeight = row.weights.reduce(0, +)
         let equalWidth = width / CGFloat(row.cells.count)
         let widths = row.weights.map { equalWidth * 0.55 + width * 0.45 * $0 / totalWeight }
-        let cellFont = row.isHeader ? MarkdownLayoutManager.styledFont(font, bold: true, italic: false) : font
+        let cellFont = row.isHeader ? MarkdownLayoutManager.styledFont(fonts.body, bold: true, italic: false) : fonts.body
+        let codeFont = EditorFonts.resize(fonts.code, to: fonts.body.pointSize)
         let color = dimmed ? palette.dimmedInk : palette.inkColor
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         let cells = row.cells.enumerated().map { index, text in
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byWordWrapping
@@ -119,19 +121,41 @@ struct MarkdownPreview {
             case .center: paragraph.alignment = .center
             case .trailing: paragraph.alignment = .right
             }
-            let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-            let label = (try? AttributedString(markdown: text, options: options)).map { String($0.characters) } ?? text
-            paragraph.baseWritingDirection = WritingParagraphs.naturalDirection(in: label) ?? .leftToRight
-            return NSAttributedString(string: label, attributes: [
-                .font: cellFont, .paragraphStyle: paragraph, .foregroundColor: color
-            ])
+            let label = NSMutableAttributedString()
+            if let formatted = try? AttributedString(markdown: text, options: options) {
+                for run in formatted.runs {
+                    let intent = run.inlinePresentationIntent ?? []
+                    let isCode = intent.contains(.code)
+                    let bold = row.isHeader || intent.contains(.stronglyEmphasized)
+                    let italic = intent.contains(.emphasized)
+                    let baseFont = isCode ? codeFont : cellFont
+                    let font = bold || italic ? MarkdownLayoutManager.styledFont(baseFont, bold: bold, italic: italic) : baseFont
+                    let isLink = run.link != nil
+                    var attributes: [NSAttributedString.Key: Any] = [
+                        .font: font, .foregroundColor: isLink && !dimmed ? palette.accentColor : color
+                    ]
+                    if isCode && !dimmed {
+                        attributes[.backgroundColor] = palette.raisedColor.withAlphaComponent(0.65)
+                    }
+                    if intent.contains(.strikethrough) {
+                        attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                    }
+                    if isLink { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+                    label.append(NSAttributedString(string: String(formatted[run.range].characters), attributes: attributes))
+                }
+            } else {
+                label.append(NSAttributedString(string: text, attributes: [.font: cellFont, .foregroundColor: color]))
+            }
+            paragraph.baseWritingDirection = WritingParagraphs.naturalDirection(in: label.string) ?? .leftToRight
+            label.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: label.length))
+            return label
         }
 
         let cellHeights = zip(cells, widths).map { cell, width in
             cell.boundingRect(with: CGSize(width: max(1, width - 2 * inset), height: CGFloat.greatestFiniteMagnitude),
                               options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).height
         }
-        let height = ceil(max(font.pointSize * 1.15, cellHeights.max() ?? 0)) + 12
+        let height = ceil(max(fonts.body.pointSize * 1.15, cellHeights.max() ?? 0)) + 12
 
         return Self(size: CGSize(width: width, height: height), baseline: height) { context, rect in
             context.saveGState()

@@ -372,7 +372,7 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
                     retainsAnchor = needsLineAnchor || element.preview != nil
                 }
                 if let preview = element.preview, let anchor {
-                    let content = makePreview(preview, font: elementFonts.body, palette: palette, dimmed: isDimmed,
+                    let content = makePreview(preview, fonts: elementFonts, palette: palette, dimmed: isDimmed,
                                               rightToLeft: format.isRightToLeft)
                     newPreviews[anchor] = Preview(content: content, isBlock: preview.isBlock)
                     if preview.isBlock, let range = element.content {
@@ -499,11 +499,12 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     }
 
     @MainActor private func makePreview(
-        _ preview: MarkdownDocument.Preview, font: EditorFont, palette: EditorPalette, dimmed: Bool, rightToLeft: Bool
+        _ preview: MarkdownDocument.Preview, fonts: EditorFonts, palette: EditorPalette, dimmed: Bool, rightToLeft: Bool
     ) -> MarkdownPreview {
+        let font = fonts.body
         switch preview {
         case .table(let row):
-            return .table(row, width: previewWidth, font: font, palette: palette, dimmed: dimmed)
+            return .table(row, width: previewWidth, fonts: fonts, palette: palette, dimmed: dimmed)
         case .image(let alt, let destination, let block):
             return .image(images.preview(for: destination), alt: alt, block: block, width: previewWidth,
                           font: font, palette: palette, dimmed: dimmed)
