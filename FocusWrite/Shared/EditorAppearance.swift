@@ -116,6 +116,8 @@ struct EditorPalette {
     let light: Colors
     var dark: Colors? = nil
 
+    private static let paragraphFocusOpacity: CGFloat = 0.50
+
     var paper: Color { Color(color(\.paper)) }
     var sidebar: Color { Color(color(\.sidebar)) }
     var selected: Color { Color(color(\.selection)) }
@@ -127,10 +129,14 @@ struct EditorPalette {
     var inkColor: EditorColor { color(\.ink) }
     var secondaryColor: EditorColor { color(\.secondary) }
     var accentColor: EditorColor { color(\.accent) }
-    var dimmedInk: EditorColor { color(\.dimmed) }
+    var dimmedInk: EditorColor { color(\.dimmed, opacity: Self.paragraphFocusOpacity) }
     var raisedColor: EditorColor { color(\.raised) }
     var codeStringColor: EditorColor { syntaxColor(light: 0x287050, dark: 0x9BD1AA) }
     var codeNumberColor: EditorColor { syntaxColor(light: 0x765198, dark: 0xD6B2F3) }
+
+    func completedTaskInk(dimmed: Bool) -> EditorColor {
+        color(\.dimmed, opacity: dimmed ? Self.paragraphFocusOpacity * 0.85 : 1)
+    }
 
     func calloutColor(_ callout: MarkdownDocument.Callout) -> EditorColor {
         switch callout {
@@ -142,8 +148,8 @@ struct EditorPalette {
         }
     }
 
-    private func color(_ field: KeyPath<Colors, UInt32>) -> EditorColor {
-        Self.adaptive(light[keyPath: field], dark?[keyPath: field])
+    private func color(_ field: KeyPath<Colors, UInt32>, opacity: CGFloat = 1) -> EditorColor {
+        Self.adaptive(light[keyPath: field], dark?[keyPath: field], opacity: opacity)
     }
 
     private func syntaxColor(light lightValue: UInt32, dark darkValue: UInt32) -> EditorColor {
@@ -151,27 +157,29 @@ struct EditorPalette {
         return Self.rgb(light.paper < 0x808080 ? darkValue : lightValue)
     }
 
-    private static func adaptive(_ lightValue: UInt32, _ darkValue: UInt32?) -> EditorColor {
-        guard let darkValue else { return rgb(lightValue) }
+    private static func adaptive(_ lightValue: UInt32, _ darkValue: UInt32?, opacity: CGFloat = 1) -> EditorColor {
+        guard let darkValue else { return rgb(lightValue, opacity: opacity) }
 
         #if os(macOS)
         return NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return Self.rgb(isDark ? darkValue : lightValue)
+            return Self.rgb(isDark ? darkValue : lightValue, opacity: opacity)
         }
         #else
-        return UIColor { traits in Self.rgb(traits.userInterfaceStyle == .dark ? darkValue : lightValue) }
+        return UIColor { traits in
+            Self.rgb(traits.userInterfaceStyle == .dark ? darkValue : lightValue, opacity: opacity)
+        }
         #endif
     }
 
-    private static func rgb(_ hex: UInt32) -> EditorColor {
+    private static func rgb(_ hex: UInt32, opacity: CGFloat = 1) -> EditorColor {
         let red = CGFloat((hex >> 16) & 255) / 255
         let green = CGFloat((hex >> 8) & 255) / 255
         let blue = CGFloat(hex & 255) / 255
         #if os(macOS)
-        return NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
+        return NSColor(srgbRed: red, green: green, blue: blue, alpha: opacity)
         #else
-        return UIColor(red: red, green: green, blue: blue, alpha: 1)
+        return UIColor(red: red, green: green, blue: blue, alpha: opacity)
         #endif
     }
 }

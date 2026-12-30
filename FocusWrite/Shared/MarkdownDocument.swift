@@ -98,6 +98,7 @@ struct MarkdownDocument {
         var preview: Preview?
         var destination: String?
         var isNestedListContinuation = false
+        var isCompletedTask = false
         var visibility: Visibility = .always
         var revealRange: NSRange?
 
@@ -162,6 +163,7 @@ struct MarkdownDocument {
         let column: Int
         let continuation: Int
         let indent: CGFloat
+        let isCompletedTask: Bool
     }
 
     private struct Details {
@@ -673,7 +675,7 @@ struct MarkdownDocument {
                     source: line.content, syntax: [match.range], content: line.full,
                     style: .list(indent: indent), marker: .footnote(label)
                 ))
-                listStack = [ListItem(column: 0, continuation: 4, indent: indent)]
+                listStack = [ListItem(column: 0, continuation: 4, indent: indent, isCompletedTask: false)]
             } else if let match = Self.match(Self.heading, in: source, range: line.content) {
                 let level = match.range(at: 1).length
                 body = match.range(at: 2)
@@ -789,10 +791,11 @@ struct MarkdownDocument {
         while let last = stack.last, last.column >= column { stack.removeLast() }
         let raw = text.substring(with: item.range(at: 2))
         let task = item.range(at: 4)
+        let checked = task.location != NSNotFound && text.substring(with: task).lowercased() == "x"
         let marker: Marker
         var indent: CGFloat = 22
         if task.location != NSNotFound {
-            marker = .checkbox(checked: text.substring(with: task).lowercased() == "x", range: task)
+            marker = .checkbox(checked: checked, range: task)
         } else if raw.first?.isNumber == true {
             let number = String(raw.dropLast()) + "."
             marker = .number(number)
@@ -802,9 +805,10 @@ struct MarkdownDocument {
         }
         if let parent = stack.last { indent += parent.indent }
         let spaces = text.substring(with: item.range(at: 3))
-        stack.append(ListItem(column: column, continuation: column + raw.count + indentation(in: spaces), indent: indent))
+        stack.append(ListItem(column: column, continuation: column + raw.count + indentation(in: spaces), indent: indent,
+                              isCompletedTask: checked))
         elements.append(Element(source: line.content, syntax: [item.range], content: line.full,
-                                style: .list(indent: indent, quoteDepth: quoteDepth), marker: marker))
+                                style: .list(indent: indent, quoteDepth: quoteDepth), marker: marker, isCompletedTask: checked))
         return trailing(item.range, in: range)
     }
 
@@ -820,7 +824,8 @@ struct MarkdownDocument {
         let prefix = NSRange(location: range.location, length: whitespace.utf16.count)
         elements.append(Element(source: line.content, syntax: [prefix], content: line.full,
                                 style: .list(indent: item.indent, quoteDepth: quoteDepth),
-                                isNestedListContinuation: item.column > 0 || quoteDepth > 0))
+                                isNestedListContinuation: item.column > 0 || quoteDepth > 0,
+                                isCompletedTask: item.isCompletedTask))
         return trailing(prefix, in: range)
     }
 

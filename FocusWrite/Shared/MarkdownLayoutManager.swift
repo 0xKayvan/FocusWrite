@@ -339,6 +339,9 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
                 apply(style, to: styledRange, in: storage, fonts: elementFonts, palette: palette,
                       raw: raw, dimmed: isDimmed, direction: format.direction)
             }
+            if element.isCompletedTask, let content = element.content {
+                storage.addAttribute(.foregroundColor, value: palette.completedTaskInk(dimmed: isDimmed), range: content)
+            }
             if let destination = element.destination, let content = element.content {
                 storage.addAttribute(Self.linkDestination, value: destination, range: content)
             }
