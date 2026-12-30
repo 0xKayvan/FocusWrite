@@ -945,6 +945,13 @@ struct WorkspaceView: View {
         #endif
     }
 
+    private static let dayFormat = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()
+
+    private func headerTitle(for note: Note) -> String {
+        guard let day = store.dailyNoteDay(for: note.id), let date = day.date, note.title != day.title else { return note.title }
+        return "\(date.formatted(Self.dayFormat)) · \(note.title)"
+    }
+
     private func toolbar(layout: BrowserLayout, showsNotes: Bool, usesInlineContents: Bool) -> some View {
         let isCompact = layout == .sheet
         return HStack(spacing: isCompact ? 3 : 6) {
@@ -959,11 +966,16 @@ struct WorkspaceView: View {
             }
 
             if let note = store.selectedNote {
-                Text(note.title)
-                    .font(.system(size: 13, weight: .medium))
-                    .lineLimit(1)
-                    .foregroundStyle(palette.secondary)
-                    .padding(.leading, 4)
+                // Without room for both, keep the title. The status bar also shows the day.
+                ViewThatFits(in: .horizontal) {
+                    Text(headerTitle(for: note))
+                    Text(note.title)
+                }
+                .font(.system(size: 13, weight: .medium))
+                .lineLimit(1)
+                .foregroundStyle(palette.secondary)
+                .padding(.leading, 4)
+                .layoutPriority(1)
             }
 
             #if os(macOS)
@@ -1202,7 +1214,7 @@ struct WorkspaceView: View {
                         changeDate(note)
                     } label: {
                         Label {
-                            Text(date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
+                            Text(date, format: Self.dayFormat)
                                 .lineLimit(1)
                         } icon: {
                             Lucide.image("calendar-days", size: 13)
