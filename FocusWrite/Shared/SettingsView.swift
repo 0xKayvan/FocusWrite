@@ -15,15 +15,15 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .theme: "paintpalette"
-        case .fonts: "textformat"
-        case .writing: "text.alignleft"
-        case .focus: "scope"
+        case .theme: "palette"
+        case .fonts: "type"
+        case .writing: "text-align-start"
+        case .focus: "focus"
         #if os(macOS)
-        case .general: "gearshape"
+        case .general: "settings"
         #endif
         case .shortcuts: "keyboard"
-        case .about: "info.circle"
+        case .about: "info"
         }
     }
 }
@@ -128,7 +128,7 @@ struct SettingsView: View {
             Text(section.rawValue)
                 .fontWeight(selected ? .semibold : .regular)
         } icon: {
-            Image(systemName: section.icon)
+            Lucide.image(section.icon)
                 .foregroundStyle(selected ? palette.accent : palette.secondary)
         }
     }
@@ -183,7 +183,7 @@ private struct AboutSettingsView: View {
 
             if let repository = URL(string: "https://github.com/0xKayvan/FocusWrite") {
                 Link(destination: repository) {
-                    Label("github.com/0xKayvan/FocusWrite", systemImage: "arrow.up.right.square")
+                    Lucide.label("github.com/0xKayvan/FocusWrite", "external-link")
                         .foregroundStyle(palette.accent)
                 }
                 .accessibilityHint("Opens the FocusWrite repository on GitHub")
@@ -234,7 +234,7 @@ private struct ThemeSettingsView: View {
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     if isSelected {
-                        Image(systemName: "checkmark")
+                        Lucide.image("check")
                             .foregroundStyle(palette.accent)
                             .accessibilityHidden(true)
                     }
@@ -368,7 +368,7 @@ struct FontPicker: View {
                                 .lineLimit(1)
                             Spacer()
                             if isSelected {
-                                Image(systemName: "checkmark")
+                                Lucide.image("check")
                                     .foregroundStyle(preferences.theme.palette.accent)
                                     .accessibilityHidden(true)
                             }

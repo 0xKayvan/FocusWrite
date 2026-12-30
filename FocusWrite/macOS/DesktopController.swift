@@ -219,14 +219,14 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
 
         let menu = NSMenu()
         for (title, symbol, action) in [
-            ("Open FocusWrite", "macwindow", #selector(showEditor)),
-            ("New Mini Note", "square.and.pencil", #selector(newMiniNote)),
-            ("Settings…", "gearshape", #selector(showSettings)),
+            ("Open FocusWrite", "app-window", #selector(showEditor)),
+            ("New Mini Note", "square-pen", #selector(newMiniNote)),
+            ("Settings…", "settings", #selector(showSettings)),
             ("Quit FocusWrite", "power", #selector(quit))
         ] {
             if action == #selector(quit) { menu.addItem(.separator()) }
             let menuItem = NSMenuItem(title: title, action: action, keyEquivalent: "")
-            menuItem.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            menuItem.image = Lucide.nativeImage(symbol)
             menuItem.target = self
             menu.addItem(menuItem)
         }

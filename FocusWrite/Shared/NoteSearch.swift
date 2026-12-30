@@ -59,7 +59,7 @@ struct NoteFindBar: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            Image(systemName: "magnifyingglass").foregroundStyle(palette.secondary)
+            Lucide.image("search").foregroundStyle(palette.secondary)
             #if os(macOS)
             MacNoteFindField(finder: finder, query: finder.query, focusRequest: finder.focusRequest, palette: palette)
                 .frame(maxWidth: .infinity)
@@ -81,13 +81,13 @@ struct NoteFindBar: View {
                     .lineLimit(1)
                     .fixedSize()
             }
-            button("Previous Match", icon: "chevron.up") { finder.advance(forward: false) }
+            button("Previous Match", icon: "chevron-up") { finder.advance(forward: false) }
                 .keyboardShortcut(WritingShortcut.findPrevious.keyboardShortcut)
                 .disabled(finder.matches.isEmpty)
-            button("Next Match", icon: "chevron.down") { finder.advance(forward: true) }
+            button("Next Match", icon: "chevron-down") { finder.advance(forward: true) }
                 .keyboardShortcut(WritingShortcut.findNext.keyboardShortcut)
                 .disabled(finder.matches.isEmpty)
-            button("Close Find", icon: "xmark") { finder.close() }
+            button("Close Find", icon: "x") { finder.close() }
                 .keyboardShortcut(.cancelAction)
         }
         .font(.subheadline)
@@ -101,7 +101,7 @@ struct NoteFindBar: View {
 
     private func button(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon)
+            Lucide.image(icon)
                 .frame(width: 29, height: 28)
                 .contentShape(Rectangle())
         }
@@ -163,7 +163,7 @@ struct NoteLibrarySearchView: View {
         let results = mode.results(in: notes, matching: term)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(palette.secondary)
+                Lucide.image("search").foregroundStyle(palette.secondary)
                 TextField(mode.rawValue, text: $query)
                     .textFieldStyle(.plain)
                     .focused($focusesQuery)

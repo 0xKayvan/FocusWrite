@@ -163,8 +163,7 @@ private struct HeadingContentsView: View {
                                     Button {
                                         outline.toggleBranch(heading.id)
                                     } label: {
-                                        Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
-                                            .font(.system(size: 9, weight: .semibold))
+                                        Lucide.image(isCollapsed ? "chevron-right" : "chevron-down", size: 12)
                                             .foregroundStyle(palette.secondary)
                                             .frame(width: 20, height: rowHeight)
                                             .contentShape(Rectangle())

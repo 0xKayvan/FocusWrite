@@ -23,27 +23,10 @@ struct MarkdownPreview {
         let iconSide = ceil(font.pointSize * 0.9)
         let iconAdvance = calloutIconAdvance(for: font)
         let height = ceil(max(iconSide, labelSize.height, font.ascender - font.descender))
-        #if os(macOS)
-        let icon = NSImage(systemSymbolName: kind.symbol, accessibilityDescription: kind.rawValue)?
-            .withSymbolConfiguration(.init(paletteColors: [color]))
-        #else
-        let icon = UIImage(systemName: kind.symbol)?.withTintColor(color, renderingMode: .alwaysOriginal)
-        #endif
-
-        return Self(size: CGSize(width: iconAdvance + ceil(labelSize.width), height: height), baseline: ceil(font.ascender)) { _, rect in
-            if let icon {
-                let scale = iconSide / max(1, icon.size.width, icon.size.height)
-                let width = icon.size.width * scale
-                let height = icon.size.height * scale
-                let iconOrigin = rightToLeft ? rect.maxX - iconSide : rect.minX
-                let bounds = CGRect(x: iconOrigin + (iconSide - width) / 2, y: rect.midY - height / 2,
-                                    width: width, height: height)
-                #if os(macOS)
-                icon.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-                #else
-                icon.draw(in: bounds)
-                #endif
-            }
+        return Self(size: CGSize(width: iconAdvance + ceil(labelSize.width), height: height), baseline: ceil(font.ascender)) { context, rect in
+            let iconOrigin = rightToLeft ? rect.maxX - iconSide : rect.minX
+            Lucide.draw(kind.symbol, in: CGRect(x: iconOrigin, y: rect.midY - iconSide / 2, width: iconSide, height: iconSide),
+                        context: context, color: color.cgColor)
             let labelOrigin = rightToLeft ? rect.minX : rect.minX + iconAdvance
             label?.draw(at: CGPoint(x: labelOrigin, y: rect.midY - labelSize.height / 2))
         }

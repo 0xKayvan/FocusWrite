@@ -334,7 +334,7 @@ final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelega
         _ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]
     ) -> UIMenu? {
         guard let link = markdownLayout.link(at: range.location) else { return nil }
-        let open = UIAction(title: "Open Link", image: UIImage(systemName: "arrow.up.right.square")) { [weak self] _ in
+        let open = UIAction(title: "Open Link", image: Lucide.nativeImage("external-link")) { [weak self] _ in
             self?.follow(link)
         }
         return UIMenu(children: suggestedActions + [open])

@@ -973,19 +973,9 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
 
     private func drawFoldChevron(at point: CGPoint, collapsed: Bool, color: EditorColor, rightToLeft: Bool) {
         guard let context = graphicsContext else { return }
-        context.saveGState()
-        context.translateBy(x: point.x, y: point.y)
-        if collapsed { context.rotate(by: rightToLeft ? .pi / 2 : -.pi / 2) }
-        context.setStrokeColor(color.cgColor)
-        context.setLineWidth(1.15)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.beginPath()
-        context.move(to: CGPoint(x: -2.6, y: -1.2))
-        context.addLine(to: CGPoint(x: 0, y: 1.4))
-        context.addLine(to: CGPoint(x: 2.6, y: -1.2))
-        context.strokePath()
-        context.restoreGState()
+        let icon = collapsed ? (rightToLeft ? "chevron-left" : "chevron-right") : "chevron-down"
+        Lucide.draw(icon, in: CGRect(x: point.x - 6, y: point.y - 6, width: 12, height: 12),
+                    context: context, color: color.cgColor)
     }
 
     private func drawLabel(_ title: String, edge: CGFloat, midY: CGFloat, color: EditorColor, size: CGFloat, alignsLeft: Bool) {
@@ -1019,23 +1009,10 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
                 x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2
             ))
         case .checkbox(let checked):
-            context.translateBy(x: center.x, y: center.y)
-            context.scaleBy(x: scale, y: scale)
-            context.setStrokeColor(color.cgColor)
-            context.setLineWidth(1.25)
-            context.setLineCap(.round)
-            context.setLineJoin(.round)
-            context.addPath(CGPath(
-                roundedRect: CGRect(x: -5.4, y: -5.4, width: 10.8, height: 10.8),
-                cornerWidth: 2, cornerHeight: 2, transform: nil
-            ))
-            context.strokePath()
-            if checked {
-                context.move(to: CGPoint(x: -2.7, y: 0))
-                context.addLine(to: CGPoint(x: -0.8, y: 1.9))
-                context.addLine(to: CGPoint(x: 2.8, y: -2))
-                context.strokePath()
-            }
+            let side = 14 * scale
+            Lucide.draw(checked ? "square-check" : "square",
+                        in: CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side),
+                        context: context, color: color.cgColor)
         default:
             break
         }

@@ -22,11 +22,11 @@ struct MarkdownDocument {
 
         var symbol: String {
             switch self {
-            case .note: "info.circle"
+            case .note: "info"
             case .tip: "lightbulb"
-            case .important: "exclamationmark.circle"
-            case .warning: "exclamationmark.triangle"
-            case .caution: "xmark.octagon"
+            case .important: "circle-exclamation-point"
+            case .warning: "triangle-exclamation-point"
+            case .caution: "octagon-x"
             }
         }
     }

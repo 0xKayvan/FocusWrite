@@ -22,9 +22,9 @@ struct FocusWriteApp: App {
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("New Note", systemImage: "plus", action: desktop.store.createNote)
+                Button(action: desktop.store.createNote) { Lucide.label("New Note", "plus") }
                     .keyboardShortcut(DesktopCommandShortcut.newNote.shortcut)
-                Button("New Mini Note", systemImage: "macwindow", action: desktop.newMiniNote)
+                Button(action: desktop.newMiniNote) { Lucide.label("New Mini Note", "app-window") }
             }
 
             WritingCommands(preferences: desktop.preferences, showsFontPicker: $showsFontPicker)

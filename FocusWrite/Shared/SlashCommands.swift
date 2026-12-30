@@ -25,24 +25,24 @@ enum SlashCommand: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .heading, .subheading: "textformat.size"
-        case .bullet: "list.bullet"
-        case .numbered: "list.number"
-        case .checklist: "checklist"
-        case .quote: "quote.opening"
-        case .callout: "info.circle"
-        case .code: "chevron.left.forwardslash.chevron.right"
-        case .table: "tablecells"
+        case .heading, .subheading: "heading-1"
+        case .bullet: "list"
+        case .numbered: "list-ordered"
+        case .checklist: "list-checks"
+        case .quote: "quote"
+        case .callout: "info"
+        case .code: "code-xml"
+        case .table: "table"
         case .link: "link"
-        case .image: "photo"
+        case .image: "image"
         case .divider: "minus"
-        case .math: "function"
-        case .footnote: "text.append"
+        case .math: "square-function"
+        case .footnote: "list-end"
         case .highlight: "highlighter"
-        case .definition: "text.book.closed"
-        case .metadata: "list.bullet.rectangle"
-        case .details: "chevron.right.square"
-        case .diagram: "point.3.connected.trianglepath.dotted"
+        case .definition: "book-text"
+        case .metadata: "list-tree"
+        case .details: "square-chevron-right"
+        case .diagram: "workflow"
         }
     }
 
@@ -251,7 +251,7 @@ private struct SlashCommandPopover: View {
                             Button {
                                 menu.choose(command)
                             } label: {
-                                Label(command.rawValue, systemImage: command.symbol)
+                                Lucide.label(command.rawValue, command.symbol)
                                     .font(.system(size: 13, weight: selected ? .medium : .regular))
                                     .foregroundStyle(selected ? palette.accent : palette.ink)
                                     .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)

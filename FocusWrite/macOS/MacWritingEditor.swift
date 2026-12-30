@@ -729,45 +729,45 @@ final class WritingTextView: NSTextView {
     }
 
     private static let contextMenuSymbols: [String: String] = [
-        "undo:": "arrow.uturn.backward",
-        "redo:": "arrow.uturn.forward",
+        "undo:": "undo-2",
+        "redo:": "redo-2",
         "cut:": "scissors",
-        "copy:": "doc.on.doc",
+        "copy:": "copy",
         "paste:": "clipboard",
-        "pasteAsPlainText:": "doc.on.clipboard",
-        "selectAll:": "selection.pin.in.out",
-        "orderFrontFontPanel:": "textformat",
-        "orderFrontColorPanel:": "paintpalette",
-        "showGuessPanel:": "textformat.abc",
-        "checkSpelling:": "checkmark.circle",
-        "toggleContinuousSpellChecking:": "character.cursor.ibeam",
-        "toggleGrammarChecking:": "text.magnifyingglass",
-        "toggleAutomaticSpellingCorrection:": "text.badge.checkmark",
-        "replaceQuotesInSelection:": "quote.bubble",
+        "pasteAsPlainText:": "clipboard-list",
+        "selectAll:": "scan",
+        "orderFrontFontPanel:": "type",
+        "orderFrontColorPanel:": "palette",
+        "showGuessPanel:": "whole-word",
+        "checkSpelling:": "circle-check",
+        "toggleContinuousSpellChecking:": "text-cursor",
+        "toggleGrammarChecking:": "file-search",
+        "toggleAutomaticSpellingCorrection:": "spell-check",
+        "replaceQuotesInSelection:": "quote",
         "replaceDashesInSelection:": "minus",
-        "replaceTextInSelection:": "arrow.left.arrow.right",
-        "orderFrontSubstitutionsPanel:": "list.bullet.rectangle",
-        "toggleSmartInsertDelete:": "doc.on.clipboard",
-        "toggleAutomaticQuoteSubstitution:": "quote.bubble",
+        "replaceTextInSelection:": "arrow-left-right",
+        "orderFrontSubstitutionsPanel:": "list-tree",
+        "toggleSmartInsertDelete:": "clipboard-list",
+        "toggleAutomaticQuoteSubstitution:": "quote",
         "toggleAutomaticDashSubstitution:": "minus",
         "toggleAutomaticLinkDetection:": "link",
-        "toggleAutomaticDataDetection:": "viewfinder",
-        "toggleAutomaticTextReplacement:": "arrow.left.arrow.right",
-        "uppercaseWord:": "textformat.size.larger",
-        "lowercaseWord:": "textformat.size.smaller",
-        "capitalizeWord:": "textformat",
-        "startSpeaking:": "speaker.wave.2",
-        "stopSpeaking:": "speaker.slash"
+        "toggleAutomaticDataDetection:": "scan-eye",
+        "toggleAutomaticTextReplacement:": "arrow-left-right",
+        "uppercaseWord:": "case-upper",
+        "lowercaseWord:": "case-lower",
+        "capitalizeWord:": "type",
+        "startSpeaking:": "volume-2",
+        "stopSpeaking:": "volume-x"
     ]
 
     private func addContextMenuIcons(to menu: NSMenu) {
         for item in menu.items {
-            if item.image == nil, let action = item.action {
+            if let action = item.action {
                 let name = NSStringFromSelector(action)
                 let symbol = name == "changeLayoutOrientation:"
-                    ? (item.tag == NSLayoutManager.TextLayoutOrientation.vertical.rawValue ? "arrow.up.and.down" : "arrow.left.and.right")
+                    ? (item.tag == NSLayoutManager.TextLayoutOrientation.vertical.rawValue ? "move-vertical" : "move-horizontal")
                     : Self.contextMenuSymbols[name]
-                if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+                if let symbol { item.image = Lucide.nativeImage(symbol) }
             }
             if let submenu = item.submenu { addContextMenuIcons(to: submenu) }
         }
