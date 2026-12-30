@@ -325,6 +325,14 @@ private struct WritingSettingsView: View {
                     Text(direction.rawValue).tag(direction)
                 }
             }
+
+            Divider().padding(.vertical, 4)
+
+            Picker("Daily Note Title", selection: $preferences.dailyNoteDateFormat) {
+                ForEach(DailyNoteDateFormat.allCases) { format in
+                    Text(format.example()).tag(format)
+                }
+            }
         }
     }
 }

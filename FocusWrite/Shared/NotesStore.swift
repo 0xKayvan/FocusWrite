@@ -232,6 +232,8 @@ final class NotesStore {
         createNote(id: UUID(), text: Note.initialText, selecting: selecting)
     }
 
+    var dailyNoteDateFormat: DailyNoteDateFormat { .saved(in: defaults) }
+
     func dailyNoteDay(for id: UUID) -> DailyNoteDay? {
         organization.dailyNotes?[id]
     }
@@ -247,7 +249,7 @@ final class NotesStore {
               let previous = dailyNoteDay(for: id), previous != day else { return }
         guard dailyNoteID(for: day) == nil else { throw NoteOrganizationError.dayTaken }
         organization.dailyNotes?[id] = day
-        updateText(previous.retitling(note.text, to: day), for: id)
+        updateText(previous.retitling(note.text, to: day, in: dailyNoteDateFormat), for: id)
         saveOrganization()
     }
 
@@ -262,7 +264,7 @@ final class NotesStore {
             return id
         }
         guard organizationLoadError == nil else { return nil }
-        return createNote(id: UUID(), text: day.noteText, day: day, selecting: selecting)
+        return createNote(id: UUID(), text: day.noteText(in: dailyNoteDateFormat), day: day, selecting: selecting)
     }
 
     @discardableResult

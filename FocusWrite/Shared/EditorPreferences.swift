@@ -71,6 +71,9 @@ final class EditorPreferences {
     var writingDirection: WritingDirection {
         didSet { defaults.set(writingDirection.rawValue, forKey: "writingDirection") }
     }
+    var dailyNoteDateFormat: DailyNoteDateFormat {
+        didSet { defaults.set(dailyNoteDateFormat.rawValue, forKey: DailyNoteDateFormat.defaultsKey) }
+    }
     var fontFamily: String {
         didSet { defaults.set(fontFamily, forKey: "writingFont") }
     }
@@ -135,6 +138,7 @@ final class EditorPreferences {
         self.defaults = defaults
         width = defaults.string(forKey: "writingWidth").flatMap(WritingWidth.init(rawValue:)) ?? .medium
         writingDirection = defaults.string(forKey: "writingDirection").flatMap(WritingDirection.init(rawValue:)) ?? .automatic
+        dailyNoteDateFormat = .saved(in: defaults)
         let bodyFamily = defaults.string(forKey: "writingFont") ?? Self.defaultWritingFont
         let bodySize = WritingFontRole.body.validatedSize(defaults.object(forKey: "writingFontSize") as? Double)
             ?? WritingFontRole.body.defaultSize()

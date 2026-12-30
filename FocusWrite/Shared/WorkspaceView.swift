@@ -816,7 +816,7 @@ struct WorkspaceView: View {
     private func compactDayLabel(_ note: Note) -> String? {
         guard let day = store.dailyNoteDay(for: note.id) else { return nil }
         if let relative = day.relativeTitle(to: today) { return relative }
-        return note.title == day.title ? nil : day.date?.formatted(.dateTime.month(.abbreviated).day())
+        return day.isAutomaticTitle(note.title) ? nil : day.date?.formatted(.dateTime.month(.abbreviated).day())
     }
 
     private func noteDate(_ note: Note) -> Text {
@@ -948,7 +948,7 @@ struct WorkspaceView: View {
     private static let dayFormat = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()
 
     private func headerTitle(for note: Note) -> String {
-        guard let day = store.dailyNoteDay(for: note.id), let date = day.date, note.title != day.title else { return note.title }
+        guard let day = store.dailyNoteDay(for: note.id), let date = day.date, !day.isAutomaticTitle(note.title) else { return note.title }
         return "\(date.formatted(Self.dayFormat)) · \(note.title)"
     }
 

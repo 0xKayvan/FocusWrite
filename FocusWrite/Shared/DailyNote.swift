@@ -27,19 +27,22 @@ struct DailyNoteDay: Hashable, Comparable, Codable {
         return Self.calendar(.current).date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
     }
 
-    var title: String {
-        date?.formatted(.dateTime.weekday(.wide).month(.wide).day().year()) ?? key
+    func title(in format: DailyNoteDateFormat) -> String {
+        date.map { format.string(from: $0) } ?? key
     }
 
-    var noteText: String { "# \(title)\n\n" }
+    func noteText(in format: DailyNoteDateFormat) -> String { "# \(title(in: format))\n\n" }
 
-    /// Updates the heading in `text` if it is still this day's title.
-    func retitling(_ text: String, to day: Self) -> String {
-        let heading = "# \(title)"
-        guard text.hasPrefix(heading) else { return text }
-        let rest = text.dropFirst(heading.count)
-        guard rest.first?.isNewline ?? true else { return text }
-        return "# \(day.title)" + rest
+    /// Whether `title` is this day's date in any format, so notes keep their automatic title after the setting changes.
+    func isAutomaticTitle(_ title: String) -> Bool {
+        DailyNoteDateFormat.allCases.contains { self.title(in: $0) == title }
+    }
+
+    /// Updates the heading in `text` if it is still this day's date.
+    func retitling(_ text: String, to day: Self, in format: DailyNoteDateFormat) -> String {
+        let heading = text.prefix { !$0.isNewline }
+        guard heading.hasPrefix("# "), isAutomaticTitle(String(heading.dropFirst(2))) else { return text }
+        return "# \(day.title(in: format))" + text.dropFirst(heading.count)
     }
 
     var monthTitle: String {

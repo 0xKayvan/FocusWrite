@@ -32,7 +32,7 @@ struct DailyNoteDateEditor: View {
                 .labelsHidden()
                 .frame(maxWidth: .infinity)
 
-            Text(error ?? (isTaken ? "This day already has a daily note." : day.title))
+            Text(error ?? (isTaken ? "This day already has a daily note." : day.title(in: store.dailyNoteDateFormat)))
                 .font(.subheadline)
                 .foregroundStyle(palette.secondary)
 
