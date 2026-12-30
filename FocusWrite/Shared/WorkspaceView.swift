@@ -419,7 +419,8 @@ struct WorkspaceView: View {
     }
 
     private func noteListPane(layout: BrowserLayout, showsLibrary: Bool) -> some View {
-        VStack(spacing: 0) {
+        let heading = noteListHeading
+        return VStack(spacing: 0) {
             HStack(spacing: noteHeaderSpacing) {
                 if !showsLibrary {
                     toolButton(layout == .columns ? "Show Library Sidebar" : "Show Library",
@@ -431,7 +432,7 @@ struct WorkspaceView: View {
                         }
                     }
                 }
-                paneTitle(store.scopeTitle)
+                paneTitle(heading.title, icon: heading.icon)
                     .lineLimit(1)
                     .help(store.scopeTitle)
                 Spacer(minLength: 0)
@@ -449,6 +450,14 @@ struct WorkspaceView: View {
             noteList
         }
         .background(browserPalette.paper)
+    }
+
+    private var noteListHeading: (title: String, icon: String?) {
+        switch store.scope {
+        case .folder: (store.scopeTitle, "folder-open")
+        case .tag(let tag): (tag.path, store.tagIcon(for: tag))
+        default: (store.scopeTitle, nil)
+        }
     }
 
     private var noteList: some View {
@@ -533,10 +542,17 @@ struct WorkspaceView: View {
         }
     }
 
-    private func paneTitle(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 15, weight: .semibold))
-            .accessibilityAddTraits(.isHeader)
+    private func paneTitle(_ title: String, icon: String? = nil) -> some View {
+        HStack(spacing: 6) {
+            if let icon {
+                Lucide.image(icon)
+                    .foregroundStyle(browserPalette.ink)
+                    .accessibilityHidden(true)
+            }
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+        }
     }
 
     private var noteListOptions: some View {
