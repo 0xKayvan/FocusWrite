@@ -40,7 +40,7 @@ The table of contents lists the current note’s headings on the right, with ind
 
 Organize notes in nested folders and add tags such as `#writing/drafts`. Switch the Notes sidebar to a title-only compact list, or sort by title, creation date, or last edit.
 
-Choose **Daily Notes** in the Library sidebar to see one note per day, newest first and grouped by month. The calendar button creates today’s note, or opens it if you already have one. On macOS, press Shift–Command–D to do the same from anywhere in the app, or choose **Today’s Note** from the menu bar icon to write in a mini editor. Daily notes also appear in All Notes, and you can rename, tag, and move them like any other note. Renaming one doesn’t change its day, which stays visible at the bottom of the editor. Click it there, or right-click the note and choose **Change Date…**, to move the note to another day.
+Choose **Daily Notes** in the Library sidebar to see one note per day, newest first and grouped by month. The calendar button creates today’s note, or opens it if you already have one. On macOS, press Shift–Command–D to do the same from anywhere in the app, or choose **Today’s Note** from the menu bar icon to write in a mini editor. Daily notes also appear in All Notes, marked with a calendar icon, and you can rename, tag, and move them like any other note. Renaming one doesn’t change its day, which stays visible at the bottom of the editor. Click it there, or right-click the note and choose **Change Date…**, to move the note to another day.
 
 Notes autosave as individual UTF-8 Markdown files in the app’s local Application Support folder. On macOS, they are in `~/Library/Application Support/FocusWrite/Notes/`. Notes and writing preferences are local to each device.
 

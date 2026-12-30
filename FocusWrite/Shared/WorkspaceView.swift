@@ -742,9 +742,10 @@ struct WorkspaceView: View {
 
     private func noteRowLabel(_ note: Note, tags: [NoteTag], folderPath: String?, isSelected: Bool) -> some View {
         let isCompact = preferences.compactNoteList
+        let dailyDate = store.scope == .daily ? nil : store.dailyNoteDay(for: note.id)?.date
         return HStack(alignment: .top, spacing: 9) {
             if !isCompact {
-                Lucide.image(store.dailyNoteDay(for: note.id) == nil ? "file-text" : "calendar-days")
+                Lucide.image(store.scope == .daily ? "calendar-days" : "file-text")
                     .foregroundStyle(isSelected ? browserPalette.accent : browserPalette.secondary)
                     .padding(.top, 1)
                     .accessibilityHidden(true)
@@ -760,11 +761,28 @@ struct WorkspaceView: View {
                             .foregroundStyle(browserPalette.secondary)
                             .fixedSize()
                     }
+                    if isCompact, let dailyDate {
+                        let label = "Daily Note, \(dailyDate.formatted(.dateTime.month(.abbreviated).day().year()))"
+                        Spacer(minLength: 0)
+                        Lucide.image("calendar-days", size: 12)
+                            .foregroundStyle(browserPalette.secondary)
+                            .help(label)
+                            .accessibilityLabel(label)
+                    }
                 }
                 if !isCompact {
                     noteDate(note)
                         .font(.system(size: 11))
                         .foregroundStyle(browserPalette.secondary)
+                }
+                if !isCompact, let dailyDate {
+                    Label {
+                        Text("Daily Note · \(dailyDate, format: .dateTime.month(.abbreviated).day().year())").lineLimit(1)
+                    } icon: {
+                        Lucide.image("calendar-days", size: 12)
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(browserPalette.secondary)
                 }
                 if let folderPath {
                     Label {
