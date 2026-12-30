@@ -111,8 +111,8 @@ struct NoteBrowserSections<Settings: View>: View {
         }
         .background(palette.sidebar)
         .sheet(item: $tagIconCandidate) { tag in
-            TagIconPicker(tag: tag, selected: Lucide.tagIcon(store.tagIcon(for: tag)), palette: palette) { icon in
-                store.setTagIcon(icon == Lucide.defaultTagIcon ? nil : icon, for: tag)
+            TagIconPicker(tag: tag, selected: store.customTagIcon(for: tag), palette: palette) { icon in
+                store.setTagIcon(icon, for: tag)
             }
             .preferredColorScheme(colorScheme)
         }
@@ -298,7 +298,7 @@ private struct TagBranchRow: View {
                 Button {
                     browse(.tag(branch.tag))
                 } label: {
-                    Lucide.label(branch.tag.name, Lucide.tagIcon(store.tagIcon(for: branch.tag)))
+                    Lucide.label(branch.tag.name, store.tagIcon(for: branch.tag))
                         .font(.subheadline.weight(selected ? .semibold : .regular))
                         .foregroundStyle(selected ? palette.accent : palette.ink)
                         .lineLimit(1)

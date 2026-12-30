@@ -3,14 +3,14 @@ import SwiftUI
 struct NoteTagPill: View {
     let tag: NoteTag
     let palette: EditorPalette
-    var icon: String? = nil
+    let icon: String
     var showsFullPath = true
 
     var body: some View {
         Label {
             Text(showsFullPath ? tag.path : tag.name).lineLimit(1)
         } icon: {
-            Lucide.image(Lucide.tagIcon(icon), size: 12)
+            Lucide.image(icon, size: 12)
         }
         .labelStyle(.titleAndIcon)
         .font(.caption.weight(.medium))
@@ -154,9 +154,9 @@ struct NoteTagEditor: View {
 
 struct TagIconPicker: View {
     let tag: NoteTag
-    let selected: String
+    let selected: String?
     let palette: EditorPalette
-    let choose: (String) -> Void
+    let choose: (String?) -> Void
 
     @State private var search = ""
     @Environment(\.dismiss) private var dismiss
@@ -187,12 +187,12 @@ struct TagIconPicker: View {
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
             }
-            Button { select(Lucide.defaultTagIcon) } label: {
-                Lucide.label("Use Default", Lucide.defaultTagIcon)
+            Button { select(nil) } label: {
+                Lucide.label("Automatic", TagIconSuggestions.icon(for: tag))
                     .padding(6)
             }
-            .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: selected == Lucide.defaultTagIcon))
-            .accessibilityAddTraits(selected == Lucide.defaultTagIcon ? .isSelected : [])
+            .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: selected == nil))
+            .accessibilityAddTraits(selected == nil ? .isSelected : [])
 
             if results.isEmpty {
                 Text("No matching icons")
@@ -228,7 +228,7 @@ struct TagIconPicker: View {
         .background(palette.paper)
     }
 
-    private func select(_ icon: String) {
+    private func select(_ icon: String?) {
         choose(icon)
         dismiss()
     }

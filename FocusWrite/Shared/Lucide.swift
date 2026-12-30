@@ -26,10 +26,7 @@ enum Lucide {
 
     static let names = codepoints.keys.sorted()
 
-    static func tagIcon(_ name: String?) -> String {
-        if let name, codepoints[name] != nil { return name }
-        return defaultTagIcon
-    }
+    static func hasIcon(_ name: String) -> Bool { codepoints[name] != nil }
 
     private static func resource(_ name: String, extension ext: String) -> URL? {
         Bundle.main.url(forResource: name, withExtension: ext) ??

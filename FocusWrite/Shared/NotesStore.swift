@@ -445,12 +445,18 @@ final class NotesStore {
         organization.tags[id] ?? []
     }
 
-    func tagIcon(for tag: NoteTag) -> String? {
-        organization.tagIcons?[tag.id]
+    func tagIcon(for tag: NoteTag) -> String {
+        customTagIcon(for: tag) ?? TagIconSuggestions.icon(for: tag)
+    }
+
+    func customTagIcon(for tag: NoteTag) -> String? {
+        guard let icon = organization.tagIcons?[tag.id], Lucide.hasIcon(icon) else { return nil }
+        return icon
     }
 
     func setTagIcon(_ icon: String?, for tag: NoteTag) {
-        guard organizationLoadError == nil, tagIcon(for: tag) != icon else { return }
+        guard organizationLoadError == nil, organization.tagIcons?[tag.id] != icon else { return }
+        if let icon, !Lucide.hasIcon(icon) { return }
         var icons = organization.tagIcons ?? [:]
         icons[tag.id] = icon
         organization.tagIcons = icons.isEmpty ? nil : icons
