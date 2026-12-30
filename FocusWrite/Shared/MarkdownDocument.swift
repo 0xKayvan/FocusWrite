@@ -14,7 +14,12 @@ struct MarkdownDocument {
     }
 
     enum Marker {
-        case heading(Int), disclosure(Int), bullet, number(String), checkbox(Bool), footnote(String), rule
+        case heading(Int), disclosure(Int), bullet, number(String), checkbox(checked: Bool, range: NSRange), footnote(String), rule
+
+        func checkboxEdit(preserving selection: NSRange) -> ShortcutEdit? {
+            guard case .checkbox(let checked, let range) = self else { return nil }
+            return ShortcutEdit(range: range, replacement: checked ? " " : "x", selection: selection)
+        }
     }
 
     enum Callout: String {
@@ -325,20 +330,17 @@ struct MarkdownDocument {
         if case .heading(let level) = shortcut {
             return headingEdit(level, line: line, in: text, selection: selection)
         }
-        guard elements.contains(where: { element in
+        guard let marker = elements.first(where: { element in
             guard case .list? = element.style else { return false }
             return element.source == line && element.marker != nil
-        }) else { return nil }
-        let body = Self.quotePrefix(in: source, range: line).map { Self.trailing($0.range, in: line) } ?? line
-        guard let item = Self.match(Self.list, in: source, range: body) else { return nil }
+        })?.marker else { return nil }
         switch shortcut {
         case .task:
-            let checkbox = item.range(at: 4)
-            guard checkbox.location != NSNotFound else { return nil }
-            let replacement = text.substring(with: checkbox) == " " ? "x" : " "
-            return ShortcutEdit(range: checkbox, replacement: replacement, selection: selection)
+            return marker.checkboxEdit(preserving: selection)
         case .indent(let deeper):
             guard NSMaxRange(selection) <= end else { return nil }
+            let body = Self.quotePrefix(in: source, range: line).map { Self.trailing($0.range, in: line) } ?? line
+            guard let item = Self.match(Self.list, in: source, range: body) else { return nil }
             return listIndentEdit(deeper, line: line, body: body, item: item, source: source, selection: selection)
         default: return nil
         }
@@ -790,7 +792,7 @@ struct MarkdownDocument {
         let marker: Marker
         var indent: CGFloat = 22
         if task.location != NSNotFound {
-            marker = .checkbox(text.substring(with: task).lowercased() == "x")
+            marker = .checkbox(checked: text.substring(with: task).lowercased() == "x", range: task)
         } else if raw.first?.isNumber == true {
             let number = String(raw.dropLast()) + "."
             marker = .number(number)

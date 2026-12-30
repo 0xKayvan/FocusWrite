@@ -906,10 +906,7 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             case .heading, .disclosure:
                 break
             case .bullet, .checkbox:
-                let center = CGPoint(
-                    x: leadingX + step * (decoration.indent - 12 * listMarkerScale),
-                    y: origin.y + line.minY + location(forGlyphAt: glyph).y - (writingFont?.capHeight ?? 11) / 2
-                )
+                let center = listMarkerCenter(decoration, glyph: glyph, line: line, origin: origin)
                 drawListMarker(decoration.marker, at: center, color: color)
             case .number(let number):
                 drawLabel(number, edge: leadingX + step * (decoration.indent - 6 * listMarkerScale),
@@ -925,7 +922,7 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     }
 
     func drawHeadingLabels(in rect: CGRect, at origin: CGPoint) {
-        for decoration in headingDecorations(in: rect, at: origin) {
+        for decoration in visibleDecorations(in: rect, at: origin) where decoration.foldID != nil {
             let glyph = glyphIndexForCharacter(at: decoration.position)
             let line = lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
             let center = origin.y + line.midY
@@ -953,7 +950,7 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
 
     func headingFoldRegions(in rect: CGRect, at origin: CGPoint) -> [(id: Int, rect: CGRect)] {
         guard !rect.isEmpty, !folds.isEmpty else { return [] }
-        return headingDecorations(in: rect, at: origin).compactMap { decoration in
+        return visibleDecorations(in: rect, at: origin).compactMap { decoration in
             guard let id = decoration.foldID, folds[id] != nil else { return nil }
             let line = lineFragmentUsedRect(forGlyphAt: glyphIndexForCharacter(at: decoration.position), effectiveRange: nil)
             let x = decoration.rightToLeft ? origin.x + currentColumnWidth : origin.x - Self.headingGutterWidth
@@ -962,14 +959,32 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         }
     }
 
-    private func headingDecorations(in rect: CGRect, at origin: CGPoint) -> [Decoration] {
-        guard let container = textContainers.first, !decorations.isEmpty else { return [] }
+    func checkboxEdit(at point: CGPoint, origin: CGPoint, selection: NSRange) -> MarkdownDocument.ShortcutEdit? {
+        let query = CGRect(origin: point, size: CGSize(width: 1, height: 1))
+        guard let hit = checkboxRegions(in: query, at: origin).first(where: { $0.rect.contains(point) }),
+              textStorage?.string == source else { return nil }
+        return hit.marker.checkboxEdit(preserving: selection)
+    }
+
+    func checkboxRegions(in rect: CGRect, at origin: CGPoint) -> [(marker: MarkdownDocument.Marker, rect: CGRect)] {
+        visibleDecorations(in: rect, at: origin).compactMap { decoration in
+            guard case .checkbox = decoration.marker else { return nil }
+            let glyph = glyphIndexForCharacter(at: decoration.position)
+            let line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let center = listMarkerCenter(decoration, glyph: glyph, line: line, origin: origin)
+            let hitArea = checkboxRect(at: center).insetBy(dx: -2, dy: -2)
+            return hitArea.intersects(rect) ? (decoration.marker, hitArea) : nil
+        }
+    }
+
+    private func visibleDecorations(in rect: CGRect, at origin: CGPoint) -> [Decoration] {
+        guard !rect.isEmpty, let container = textContainers.first, !decorations.isEmpty else { return [] }
         let visible = CGRect(x: 0, y: rect.minY - origin.y, width: container.size.width, height: rect.height)
         let glyphs = glyphRange(forBoundingRect: visible, in: container)
         guard glyphs.length > 0 else { return [] }
 
         let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-        return decorations.filter { $0.foldID != nil && NSLocationInRange($0.position, characters) }
+        return decorations.filter { NSLocationInRange($0.position, characters) }
     }
 
     private func drawFoldChevron(at point: CGPoint, collapsed: Bool, color: EditorColor, rightToLeft: Bool) {
@@ -996,6 +1011,20 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         #endif
     }
 
+    private func listMarkerCenter(_ decoration: Decoration, glyph: Int, line: CGRect, origin: CGPoint) -> CGPoint {
+        let leadingX = origin.x + (decoration.rightToLeft ? currentColumnWidth : 0)
+        let step: CGFloat = decoration.rightToLeft ? -1 : 1
+        return CGPoint(
+            x: leadingX + step * (decoration.indent - 12 * listMarkerScale),
+            y: origin.y + line.minY + location(forGlyphAt: glyph).y - (writingFont?.capHeight ?? 11) / 2
+        )
+    }
+
+    private func checkboxRect(at center: CGPoint) -> CGRect {
+        let side = 14 * listMarkerScale
+        return CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
+    }
+
     private func drawListMarker(_ marker: MarkdownDocument.Marker, at center: CGPoint, color: EditorColor) {
         guard let context = graphicsContext else { return }
         let scale = listMarkerScale
@@ -1009,10 +1038,8 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             context.fillEllipse(in: CGRect(
                 x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2
             ))
-        case .checkbox(let checked):
-            let side = 14 * scale
-            Lucide.draw(checked ? "square-check" : "square",
-                        in: CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side),
+        case .checkbox(let checked, _):
+            Lucide.draw(checked ? "square-check" : "square", in: checkboxRect(at: center),
                         context: context, color: color.cgColor)
         default:
             break

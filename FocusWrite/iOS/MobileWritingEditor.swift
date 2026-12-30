@@ -59,7 +59,7 @@ final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelega
     var slashMenu: SlashCommandMenu?
 
     private let placeholder = UILabel()
-    private let gutter = HeadingGutterView()
+    private let gutter = EditorGutterView()
     fileprivate let markdownLayout: MarkdownLayoutManager
     private var theme = EditorTheme.system
     private var appliedFonts: EditorFonts?
@@ -111,6 +111,7 @@ final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelega
         gutter.backgroundColor = .clear
         gutter.isOpaque = false
         gutter.onToggle = { [weak self] id in self?.toggleHeadingFold(id) }
+        gutter.onToggleCheckbox = { [weak self] edit in self?.toggleCheckbox(edit) }
         addSubview(gutter)
         caretScrollAnimator.onScroll = { [weak self] y in
             self?.setContentOffset(CGPoint(x: 0, y: y), animated: false)
@@ -495,15 +496,31 @@ final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelega
             }
         case .bold, .italic, .link, .heading, .task, .indent:
             guard isEditable, let edit = markdownLayout.shortcutEdit(shortcut, at: selectedRange) else { return }
-            selectedRange = edit.range
-            super.insertText(edit.replacement)
-            if selectedRange.location == edit.range.location + edit.replacement.utf16.count {
-                selectedRange = edit.selection
-            }
+            applyShortcutEdit(edit)
         default:
             _ = onShortcut?(shortcut)
         }
     }
+
+    private func applyShortcutEdit(_ edit: MarkdownDocument.ShortcutEdit) {
+        selectedRange = edit.range
+        super.insertText(edit.replacement)
+        if selectedRange.location == edit.range.location + edit.replacement.utf16.count {
+            selectedRange = edit.selection
+        }
+    }
+
+    private func toggleCheckbox(_ edit: MarkdownDocument.ShortcutEdit) {
+        let viewport = contentOffset
+        let anchor = markdownLayout.viewportAnchor(at: viewport.y - textContainerInset.top)
+        applyShortcutEdit(edit)
+        if selectedRange != edit.selection { selectedRange = edit.selection }
+        caretScrollAnimator.stop()
+        preservedScrollAnchor = anchor
+        setContentOffset(viewport, animated: false)
+        scheduleCaretScroll()
+    }
+
     @objc private func previousSlashCommand() { slashMenu?.moveSelection(by: -1) }
     @objc private func nextSlashCommand() { slashMenu?.moveSelection(by: 1) }
     @objc private func dismissSlashMenu() { slashMenu?.dismiss() }
@@ -626,30 +643,40 @@ final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelega
     }
 }
 
-private final class HeadingGutterView: UIView {
+private final class EditorGutterView: UIView {
     weak var editor: MobileWritingView?
     var onToggle: ((Int) -> Void)?
+    var onToggleCheckbox: ((MarkdownDocument.ShortcutEdit) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(toggleHeading(_:))))
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(activateControl(_:))))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        bounds.contains(point) && heading(at: point) != nil
+        bounds.contains(point) && (heading(at: point) != nil || checkboxEdit(at: point) != nil)
     }
 
-    @objc private func toggleHeading(_ recognizer: UITapGestureRecognizer) {
-        if let id = heading(at: recognizer.location(in: self)) { onToggle?(id) }
+    @objc private func activateControl(_ recognizer: UITapGestureRecognizer) {
+        let point = recognizer.location(in: self)
+        if let id = heading(at: point) { onToggle?(id) }
+        else if let edit = checkboxEdit(at: point) { onToggleCheckbox?(edit) }
     }
 
     private func heading(at point: CGPoint) -> Int? {
         guard let editor, let layout = editor.layoutManager as? MarkdownLayoutManager else { return nil }
         let origin = CGPoint(x: editor.textContainerInset.left - frame.minX, y: editor.textContainerInset.top - frame.minY)
         return layout.headingFold(at: point, origin: origin)
+    }
+
+    private func checkboxEdit(at point: CGPoint) -> MarkdownDocument.ShortcutEdit? {
+        guard let editor, editor.isEditable, editor.markedTextRange == nil,
+              let layout = editor.layoutManager as? MarkdownLayoutManager else { return nil }
+        let origin = CGPoint(x: editor.textContainerInset.left - frame.minX, y: editor.textContainerInset.top - frame.minY)
+        return layout.checkboxEdit(at: point, origin: origin, selection: editor.selectedRange)
     }
 
     override func draw(_ rect: CGRect) {

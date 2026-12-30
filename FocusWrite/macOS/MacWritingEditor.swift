@@ -80,7 +80,7 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
     private var appliedFonts: EditorFonts?
     private var appliedFont: NSFont? { appliedFonts?.body }
     fileprivate let markdownLayout: MarkdownLayoutManager
-    private let gutter = HeadingGutterView()
+    private let gutter = EditorGutterView()
     private var theme = EditorTheme.system
     private var rendering = false
     private var scrollScheduled = false
@@ -133,6 +133,7 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
         gutter.editor = editor
         gutter.clipsToBounds = true
         gutter.onToggle = { [weak self] id in self?.toggleHeadingFold(id) }
+        gutter.onToggleCheckbox = { [weak self] edit in self?.toggleCheckbox(edit) }
         editor.followLink = { [weak self] link in self?.follow(link) }
         editor.onShortcut = { [weak self] shortcut in self?.performShortcut(shortcut) ?? false }
         addSubview(gutter, positioned: .above, relativeTo: contentView)
@@ -242,16 +243,33 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
         case .bold, .italic, .link, .heading, .task, .indent:
             guard editor.isEditable, editor.selectedRanges.count == 1,
                   let edit = markdownLayout.shortcutEdit(shortcut, at: selection) else { return false }
-            editor.breakUndoCoalescing()
-            editor.insertText(edit.replacement, replacementRange: edit.range)
-            if editor.selectedRange().location == edit.range.location + edit.replacement.utf16.count {
-                editor.setSelectedRange(edit.selection)
-            }
-            editor.breakUndoCoalescing()
+            applyShortcutEdit(edit)
         default:
             return onShortcut?(shortcut) ?? false
         }
         return true
+    }
+
+    private func applyShortcutEdit(_ edit: MarkdownDocument.ShortcutEdit) {
+        editor.breakUndoCoalescing()
+        editor.insertText(edit.replacement, replacementRange: edit.range)
+        if editor.selectedRange().location == edit.range.location + edit.replacement.utf16.count {
+            editor.setSelectedRange(edit.selection)
+        }
+        editor.breakUndoCoalescing()
+    }
+
+    private func toggleCheckbox(_ edit: MarkdownDocument.ShortcutEdit) {
+        let viewport = contentView.bounds.origin
+        let anchor = markdownLayout.viewportAnchor(at: viewport.y - editor.textContainerOrigin.y)
+        editor.breakUndoCoalescing()
+        guard editor.performValidatedReplacement(in: edit.range, with: NSAttributedString(string: edit.replacement)) else { return }
+        editor.breakUndoCoalescing()
+        if editor.selectedRange() != edit.selection { editor.setSelectedRange(edit.selection) }
+        caretScrollAnimator.stop()
+        preservedScrollAnchor = anchor
+        scrollClip(to: viewport)
+        scheduleCaretScroll()
     }
 
     func followHeadingRequest(_ request: NoteHeadingRequest?) {
@@ -822,15 +840,18 @@ final class WritingTextView: NSTextView {
     }
 }
 
-private final class HeadingGutterView: NSView {
+private final class EditorGutterView: NSView {
     weak var editor: NSTextView?
     var onToggle: ((Int) -> Void)?
+    var onToggleCheckbox: ((MarkdownDocument.ShortcutEdit) -> Void)?
+    private var checkboxTrackingAreas: [NSTrackingArea] = []
 
     override var isFlipped: Bool { true }
 
     func refresh() {
         needsDisplay = true
         window?.invalidateCursorRects(for: self)
+        updateCheckboxTrackingAreas()
     }
 
     override func resetCursorRects() {
@@ -843,17 +864,63 @@ private final class HeadingGutterView: NSView {
         }
     }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        updateCheckboxTrackingAreas()
+    }
+
+    private func updateCheckboxTrackingAreas() {
+        let rects: [CGRect]
+        if let editor, editor.isEditable, let layout = editor.layoutManager as? MarkdownLayoutManager {
+            let viewport = visibleRect.intersection(bounds)
+            let origin = convert(editor.textContainerOrigin, from: editor)
+            rects = layout.checkboxRegions(in: viewport, at: origin).map { $0.rect.intersection(viewport) }
+        } else {
+            rects = []
+        }
+        guard rects != checkboxTrackingAreas.map(\.rect) else { return }
+        checkboxTrackingAreas.forEach(removeTrackingArea)
+        checkboxTrackingAreas = rects.map { rect in
+            NSTrackingArea(rect: rect, options: [.cursorUpdate, .mouseMoved, .activeInKeyWindow], owner: self, userInfo: nil)
+        }
+        checkboxTrackingAreas.forEach(addTrackingArea)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if isOverCheckbox(event) { NSCursor.pointingHand.set() }
+        else { super.cursorUpdate(with: event) }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if isOverCheckbox(event) { NSCursor.pointingHand.set() }
+        else { super.mouseMoved(with: event) }
+    }
+
+    private func isOverCheckbox(_ event: NSEvent) -> Bool {
+        let point = convert(event.locationInWindow, from: nil)
+        return checkboxTrackingAreas.contains { $0.rect.contains(point) }
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
-        heading(at: convert(point, from: superview)) == nil ? nil : self
+        let location = convert(point, from: superview)
+        return heading(at: location) != nil || checkboxEdit(at: location) != nil ? self : nil
     }
 
     override func mouseDown(with event: NSEvent) {
-        if let id = heading(at: convert(event.locationInWindow, from: nil)) { onToggle?(id) }
+        let location = convert(event.locationInWindow, from: nil)
+        if let id = heading(at: location) { onToggle?(id) }
+        else if let edit = checkboxEdit(at: location) { onToggleCheckbox?(edit) }
     }
 
     private func heading(at point: NSPoint) -> Int? {
         guard bounds.contains(point), let editor, let layout = editor.layoutManager as? MarkdownLayoutManager else { return nil }
         return layout.headingFold(at: point, origin: convert(editor.textContainerOrigin, from: editor))
+    }
+
+    private func checkboxEdit(at point: NSPoint) -> MarkdownDocument.ShortcutEdit? {
+        guard bounds.contains(point), let editor, editor.isEditable, !editor.hasMarkedText(),
+              editor.selectedRanges.count == 1, let layout = editor.layoutManager as? MarkdownLayoutManager else { return nil }
+        return layout.checkboxEdit(at: point, origin: convert(editor.textContainerOrigin, from: editor), selection: editor.selectedRange())
     }
 
     override func draw(_ dirtyRect: NSRect) {
