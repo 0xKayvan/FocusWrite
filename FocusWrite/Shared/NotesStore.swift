@@ -2,6 +2,8 @@ import Foundation
 import Observation
 
 struct Note: Identifiable {
+    static let initialText = "# "
+
     let id: UUID
     fileprivate let fileName: String
     fileprivate(set) var text: String
@@ -12,17 +14,15 @@ struct Note: Identifiable {
         let metadata = MarkdownMetadata.read(from: text)
         if let title = metadata?.title { return title }
         let body = metadata.map { (text as NSString).substring(from: NSMaxRange($0.source)) } ?? text
-        guard let line = body.split(whereSeparator: \.isNewline).first(where: {
-            !$0.trimmingCharacters(in: .whitespaces).isEmpty
-        }) else { return "Untitled" }
-
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        let hashes = trimmed.prefix(while: { $0 == "#" })
-        if (1...6).contains(hashes.count), trimmed.dropFirst(hashes.count).first?.isWhitespace == true {
-            let heading = trimmed.dropFirst(hashes.count).trimmingCharacters(in: .whitespaces)
-            return heading.isEmpty ? "Untitled" : heading
+        for line in body.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let hashes = trimmed.prefix(while: { $0 == "#" })
+            let content = trimmed.dropFirst(hashes.count)
+            let isHeading = (1...6).contains(hashes.count) && (content.isEmpty || content.first?.isWhitespace == true)
+            let title = isHeading ? content.trimmingCharacters(in: .whitespaces) : trimmed
+            if !title.isEmpty { return title }
         }
-        return trimmed
+        return "Untitled"
     }
 }
 
@@ -211,7 +211,7 @@ final class NotesStore {
 
     @discardableResult
     func createNote(selecting: Bool) -> UUID {
-        createNote(id: UUID(), text: "", selecting: selecting)
+        createNote(id: UUID(), text: Note.initialText, selecting: selecting)
     }
 
     @discardableResult

@@ -34,6 +34,9 @@ struct WritingEditor: NSViewRepresentable {
             editor?.insert(command, replacing: range)
         }
         view.editor.string = source
+        if source == Note.initialText {
+            view.editor.setSelectedRange(NSRange(location: source.utf16.count, length: 0))
+        }
         view.onChange = onChange
         view.openNoteLink = openNoteLink
         configure(view)

@@ -31,6 +31,9 @@ struct WritingEditor: UIViewRepresentable {
         finder?.returnFocus = { [weak view] in view?.becomeFirstResponder() }
         slashMenu.perform = { [weak view] command, range in view?.insert(command, replacing: range) }
         updateUIView(view, context: context)
+        if source == Note.initialText {
+            view.selectedRange = NSRange(location: source.utf16.count, length: 0)
+        }
         return view
     }
 
