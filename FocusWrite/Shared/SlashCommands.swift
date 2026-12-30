@@ -175,6 +175,7 @@ struct NoteWritingSurface: View {
 
     @State private var slashMenu = SlashCommandMenu()
     @State private var localFinder = NoteFindSession()
+    @Environment(\.colorScheme) private var colorScheme
 
     private var activeFinder: NoteFindSession { finder ?? localFinder }
 
@@ -186,7 +187,8 @@ struct NoteWritingSurface: View {
             WritingEditor(
                 source: source, imageDirectory: imageDirectory,
                 font: preferences.font, headingFont: preferences.headingFont, codeFont: preferences.codeFont,
-                width: preferences.width, theme: preferences.theme, writingDirection: preferences.writingDirection,
+                width: preferences.width, theme: preferences.theme.resolved(for: colorScheme),
+                writingDirection: preferences.writingDirection,
                 dimsParagraphs: preferences.dimsParagraphs, typewriterMode: preferences.typewriterMode,
                 slashMenu: slashMenu, outline: outline, headingRequest: headingRequest, openNoteLink: openNoteLink,
                 finder: activeFinder, findMatch: activeFinder.match, onShortcut: performShortcut, onChange: onChange

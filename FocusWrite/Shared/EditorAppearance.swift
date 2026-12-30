@@ -13,56 +13,91 @@ typealias EditorColor = UIColor
 
 enum EditorTheme: String, CaseIterable, Identifiable {
     case system = "System"
+    case light = "Light"
     case paper = "Paper"
-    case sepia = "Sepia"
-    case mist = "Mist"
+    case lamplight = "Lamplight"
+    case dark = "Dark"
+    case ink = "Ink"
     case graphite = "Graphite"
-    case forest = "Forest"
-    case midnight = "Midnight"
+    case dusk = "Dusk"
 
     var id: Self { self }
+
+    init?(savedValue: String) {
+        switch savedValue {
+        case "Sepia": self = .paper
+        case "Mist": self = .light
+        case "Forest": self = .graphite
+        case "Midnight": self = .dusk
+        default: self.init(rawValue: savedValue)
+        }
+    }
 
     var colorScheme: ColorScheme? {
         switch self {
         case .system: nil
-        case .paper, .sepia, .mist: .light
-        case .graphite, .forest, .midnight: .dark
+        case .light, .paper, .lamplight: .light
+        case .dark, .ink, .graphite, .dusk: .dark
         }
+    }
+
+    var browserColorScheme: ColorScheme? { self == .lamplight ? .dark : colorScheme }
+
+    func resolved(for colorScheme: ColorScheme) -> Self {
+        guard self == .system else { return self }
+        return colorScheme == .dark ? .dark : .light
     }
 
     var palette: EditorPalette {
         switch self {
-        case .system: EditorPalette(light: Self.paperColors, dark: Self.graphiteColors)
-        case .paper: EditorPalette(light: Self.paperColors)
-        case .sepia: EditorPalette(light: .init(
-            paper: 0xF5E9D1, sidebar: 0xEDDDC2, raised: 0xEAD7B8, rule: 0xDAC5A3,
-            ink: 0x3F2B1F, secondary: 0x725742, accent: 0x9B462C, dimmed: 0xA48E76
+        case .system: EditorPalette(light: Self.lightColors, dark: Self.darkColors)
+        case .light: EditorPalette(light: Self.lightColors)
+        case .paper: EditorPalette(light: .init(
+            paper: 0xFAF5EB, sidebar: 0xF0E9DA, raised: 0xECE2D1, selection: 0xE9DAC2, rule: 0xDED2BD,
+            ink: 0x2F271E, secondary: 0x5D5042, accent: 0x874624, dimmed: 0x786957
         ))
-        case .mist: EditorPalette(light: .init(
-            paper: 0xF1F6F8, sidebar: 0xE5EFF2, raised: 0xDAE9EF, rule: 0xCEDDE4,
-            ink: 0x202F38, secondary: 0x536874, accent: 0x256781, dimmed: 0x879BA6
+        case .lamplight: EditorPalette(light: .init(
+            paper: 0xF9F2E4, sidebar: 0xEFE7D8, raised: 0xEEE4D0, selection: 0xDFE7D7, rule: 0xDFD3BC,
+            ink: 0x2B3026, secondary: 0x625C4E, accent: 0x335F51, dimmed: 0x746A57
         ))
-        case .graphite: EditorPalette(light: Self.graphiteColors)
-        case .forest: EditorPalette(light: .init(
-            paper: 0x1B2520, sidebar: 0x253229, raised: 0x303F34, rule: 0x37473B,
-            ink: 0xEBEFE3, secondary: 0xB0BEA9, accent: 0xAAD49F, dimmed: 0x708375
+        case .dark: EditorPalette(light: Self.darkColors)
+        case .ink: EditorPalette(light: Self.inkColors(paper: 0x0A0B0B))
+        case .graphite: EditorPalette(light: .init(
+            paper: 0x1A1B1E, sidebar: 0x222428, raised: 0x292C31, selection: 0x313D3C, rule: 0x353942,
+            ink: 0xE7E8EA, secondary: 0xACB2BC, accent: 0x9CCFBF, dimmed: 0x838D9A
         ))
-        case .midnight: EditorPalette(light: .init(
-            paper: 0x191D2C, sidebar: 0x23283B, raised: 0x2F3750, rule: 0x343C54,
-            ink: 0xECEFFD, secondary: 0xB1BBD6, accent: 0xB2BFFF, dimmed: 0x747E9B
+        case .dusk: EditorPalette(light: .init(
+            paper: 0x181525, sidebar: 0x211D31, raised: 0x2B2440, selection: 0x382F53, rule: 0x3B3452,
+            ink: 0xEEE9F8, secondary: 0xB9B0CB, accent: 0xCBB1F6, dimmed: 0x8B82A2
         ))
         }
     }
 
-    private static let paperColors = EditorPalette.Colors(
-        paper: 0xFAF9F6, sidebar: 0xF1EFEA, raised: 0xE8E3DB, rule: 0xE5E0D7,
-        ink: 0x292621, secondary: 0x70695F, accent: 0x9A4B31, dimmed: 0xA9A298
+    var browserPalette: EditorPalette {
+        switch self {
+        case .lamplight: EditorPalette(light: .init(
+            paper: 0x27302C, sidebar: 0x202725, raised: 0x303B34, selection: 0x384A41, rule: 0x46524B,
+            ink: 0xEBEFE5, secondary: 0xBAC6B9, accent: 0xB3D3BD, dimmed: 0x8B9B8E
+        ))
+        case .ink: EditorPalette(light: Self.inkColors(paper: 0x101110))
+        default: palette
+        }
+    }
+
+    private static let lightColors = EditorPalette.Colors(
+        paper: 0xFBFCFE, sidebar: 0xF2F4F7, raised: 0xEBEFF4, selection: 0xE2ECFA, rule: 0xDCE2E9,
+        ink: 0x1D2634, secondary: 0x4C586B, accent: 0x245EAD, dimmed: 0x677487
     )
 
-    private static let graphiteColors = EditorPalette.Colors(
-        paper: 0x201F1D, sidebar: 0x272623, raised: 0x39342E, rule: 0x37342E,
-        ink: 0xE7E1D8, secondary: 0xADA397, accent: 0xEDA98C, dimmed: 0x797168
+    private static let darkColors = EditorPalette.Colors(
+        paper: 0x0B0D10, sidebar: 0x141820, raised: 0x1C222C, selection: 0x22334D, rule: 0x2B3442,
+        ink: 0xE4EAF4, secondary: 0xA1AEC1, accent: 0x91BEFF, dimmed: 0x728198
     )
+
+    private static func inkColors(paper: UInt32) -> EditorPalette.Colors {
+        .init(paper: paper, sidebar: 0x141514, raised: 0x1D1E1B, selection: 0x322C23, rule: 0x2D2E29,
+              ink: 0xEDEAE2, secondary: 0xAAA89F, accent: 0xDFBD8B, dimmed: 0x7C7A70)
+    }
 }
 
 struct EditorPalette {
@@ -70,6 +105,7 @@ struct EditorPalette {
         let paper: UInt32
         let sidebar: UInt32
         let raised: UInt32
+        let selection: UInt32
         let rule: UInt32
         let ink: UInt32
         let secondary: UInt32
@@ -82,8 +118,7 @@ struct EditorPalette {
 
     var paper: Color { Color(color(\.paper)) }
     var sidebar: Color { Color(color(\.sidebar)) }
-    var selected: Color { Color(raisedColor) }
-    var hover: Color { selected.opacity(0.55) }
+    var selected: Color { Color(color(\.selection)) }
     var rule: Color { Color(color(\.rule)) }
     var ink: Color { Color(inkColor) }
     var secondary: Color { Color(secondaryColor) }

@@ -13,6 +13,7 @@ struct NoteBrowserSections<Settings: View>: View {
     @State private var tagIconCandidate: NoteTag?
     @State private var folderEditor: FolderEditorRequest?
     @State private var folderToRemove: NoteFolder?
+    @Environment(\.colorScheme) private var colorScheme
 
     private struct FolderEditorRequest: Identifiable {
         let id = UUID()
@@ -112,6 +113,7 @@ struct NoteBrowserSections<Settings: View>: View {
             TagIconPicker(tag: tag, selected: Lucide.tagIcon(store.tagIcon(for: tag)), palette: palette) { icon in
                 store.setTagIcon(icon == Lucide.defaultTagIcon ? nil : icon, for: tag)
             }
+            .preferredColorScheme(colorScheme)
         }
         .sheet(item: $folderEditor) { request in
             FolderNameEditor(folder: request.folder, parent: request.parent, palette: palette) { name in
@@ -122,6 +124,7 @@ struct NoteBrowserSections<Settings: View>: View {
                     selectNewFolder(id)
                 }
             }
+            .preferredColorScheme(colorScheme)
         }
         .alert("Remove Folder?", isPresented: Binding(
             get: { folderToRemove != nil },

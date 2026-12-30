@@ -146,7 +146,7 @@ final class EditorPreferences {
         if defaults.object(forKey: "headingFont") == nil { defaults.set(headingFamily, forKey: "headingFont") }
         if defaults.object(forKey: "headingFontSize") == nil { defaults.set(headingSize, forKey: "headingFontSize") }
         if defaults.object(forKey: "codeFontSize") == nil { defaults.set(codeSize, forKey: "codeFontSize") }
-        theme = defaults.string(forKey: "editorTheme").flatMap(EditorTheme.init(rawValue:)) ?? .system
+        theme = defaults.string(forKey: "editorTheme").flatMap(EditorTheme.init(savedValue:)) ?? .system
         let showsNotes = defaults.object(forKey: "showsSidebar") as? Bool ?? true
         showsSidebar = showsNotes
         showsLibrarySidebar = defaults.object(forKey: "showsLibrarySidebar") as? Bool ?? showsNotes

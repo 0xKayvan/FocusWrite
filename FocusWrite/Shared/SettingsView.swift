@@ -213,16 +213,13 @@ private struct ThemeSettingsView: View {
         } label: {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 0) {
-                    sample.sidebar.frame(width: 22)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Capsule().fill(sample.accent).frame(width: 23, height: 3)
-                        Capsule().fill(sample.ink.opacity(0.65)).frame(height: 2)
-                        Capsule().fill(sample.secondary.opacity(0.65)).frame(width: 34, height: 2)
+                    palettePreview(EditorPalette(light: sample.light), sidebar: EditorPalette(light: theme.browserPalette.light))
+                    if let dark = sample.dark {
+                        let darkSample = EditorPalette(light: dark)
+                        palettePreview(darkSample, sidebar: darkSample)
                     }
-                    .padding(9)
                 }
                 .frame(height: 47)
-                .background(sample.paper)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
                 .overlay {
                     RoundedRectangle(cornerRadius: 4).strokeBorder(sample.rule)
@@ -250,6 +247,28 @@ private struct ThemeSettingsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func palettePreview(_ sample: EditorPalette, sidebar: EditorPalette) -> some View {
+        HStack(spacing: 0) {
+            sidebar.sidebar
+                .frame(width: 18)
+                .overlay(alignment: .top) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(sidebar.selected)
+                        .frame(height: 7)
+                        .padding(.horizontal, 3)
+                        .padding(.top, 8)
+                }
+            VStack(alignment: .leading, spacing: 4) {
+                Capsule().fill(sample.accent).frame(maxWidth: 23).frame(height: 3)
+                Capsule().fill(sample.ink).frame(height: 2)
+                Capsule().fill(sample.secondary).frame(maxWidth: 34).frame(height: 2)
+            }
+            .padding(.horizontal, 7)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(sample.paper)
+        }
     }
 }
 

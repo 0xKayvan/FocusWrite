@@ -23,6 +23,7 @@ struct WorkspaceView: View {
     @State private var opensSettingsOnDismiss = false
     #endif
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -37,6 +38,7 @@ struct WorkspaceView: View {
     }
 
     private var palette: EditorPalette { preferences.theme.palette }
+    private var browserPalette: EditorPalette { preferences.theme.browserPalette }
 
     private enum BrowserLayout {
         case columns, noteList, sheet
@@ -157,8 +159,9 @@ struct WorkspaceView: View {
         #endif
         .sheet(item: $browserSheet, onDismiss: browserDidDismiss) { sheet in
             noteActionAlerts(for: browser(sheet))
-                .foregroundStyle(palette.ink)
-                .tint(palette.accent)
+                .foregroundStyle(browserPalette.ink)
+                .tint(browserPalette.accent)
+                .preferredColorScheme(preferences.theme.browserColorScheme)
         }
         #if os(iOS)
         .sheet(isPresented: $showsSettings) {
@@ -196,8 +199,11 @@ struct WorkspaceView: View {
         let paneWidth = width + dividerWidth
         return HStack(spacing: 0) {
             content().frame(width: width)
-            Rectangle().fill(palette.rule).frame(width: dividerWidth)
+            Rectangle().fill(browserPalette.rule).frame(width: dividerWidth)
         }
+        .foregroundStyle(browserPalette.ink)
+        .tint(browserPalette.accent)
+        .environment(\.colorScheme, preferences.theme.browserColorScheme ?? colorScheme)
         .offset(x: isVisible ? 0 : -paneWidth)
         .frame(width: isVisible ? paneWidth : 0, alignment: .leading)
         .clipped()
@@ -211,10 +217,10 @@ struct WorkspaceView: View {
                 paneTitle("Library")
                 Spacer(minLength: 0)
                 if let close {
-                    toolButton("Close Library", icon: "x", action: close)
+                    toolButton("Close Library", icon: "x", palette: browserPalette, action: close)
                         .keyboardShortcut(.cancelAction)
                 } else {
-                    toolButton("Hide Library Sidebar", icon: "panel-left-close") {
+                    toolButton("Hide Library Sidebar", icon: "panel-left-close", palette: browserPalette) {
                         preferences.showsLibrarySidebar = false
                     }
                 }
@@ -224,7 +230,7 @@ struct WorkspaceView: View {
             .padding(.top, close == nil ? libraryTopPadding : 14)
             libraryContent(browse: browse)
         }
-        .background(palette.sidebar)
+        .background(browserPalette.sidebar)
     }
 
     private var libraryTopPadding: CGFloat {
@@ -236,7 +242,7 @@ struct WorkspaceView: View {
     }
 
     private func libraryContent(browse: @escaping (NoteScope) -> Void) -> some View {
-        NoteBrowserSections(store: store, palette: palette, browse: browse, selectNewFolder: { id in
+        NoteBrowserSections(store: store, palette: browserPalette, browse: browse, selectNewFolder: { id in
             self.browse(.folder(id))
         }) {
             settingsButton
@@ -252,7 +258,7 @@ struct WorkspaceView: View {
             HStack(spacing: noteHeaderSpacing) {
                 if !showsLibrary {
                     toolButton(layout == .columns ? "Show Library Sidebar" : "Show Library",
-                               icon: "panel-left-open") {
+                               icon: "panel-left-open", palette: browserPalette) {
                         if layout == .columns {
                             preferences.showsLibrarySidebar = true
                         } else {
@@ -274,10 +280,10 @@ struct WorkspaceView: View {
             #endif
             .padding(.trailing, 12)
             .frame(height: headerHeight)
-            .overlay(alignment: .bottom) { headerRule(palette) }
+            .overlay(alignment: .bottom) { headerRule(browserPalette) }
             noteList
         }
-        .background(palette.paper)
+        .background(browserPalette.paper)
     }
 
     private var noteList: some View {
@@ -288,7 +294,7 @@ struct WorkspaceView: View {
                     if notes.isEmpty {
                         Text(emptyScopeMessage)
                             .font(.subheadline)
-                            .foregroundStyle(palette.secondary)
+                            .foregroundStyle(browserPalette.secondary)
                             .padding(8)
                     }
                     ForEach(notes) { note in
@@ -368,7 +374,7 @@ struct WorkspaceView: View {
             }
             .pickerStyle(.inline)
         } label: {
-            WorkspaceMenuIcon(name: "layout-list", size: toolSize, color: palette.ink)
+            WorkspaceMenuIcon(name: "layout-list", size: toolSize, color: browserPalette.ink)
         }
         #if os(macOS)
         .menuIndicator(.hidden)
@@ -380,7 +386,7 @@ struct WorkspaceView: View {
     }
 
     private var newNoteButton: some View {
-        toolButton("New Note", icon: "plus") {
+        toolButton("New Note", icon: "plus", palette: browserPalette) {
             store.createNote()
             browserSheet = nil
         }
@@ -388,7 +394,7 @@ struct WorkspaceView: View {
 
     @ViewBuilder private var noteListAction: some View {
         if store.scope == .trash {
-            toolButton("Empty Trash", icon: "trash") {
+            toolButton("Empty Trash", icon: "trash", palette: browserPalette) {
                 noteRemoval = .emptyTrash(store.visibleNotes.map(\.id))
             }
             .disabled(store.visibleNotes.isEmpty)
@@ -414,7 +420,7 @@ struct WorkspaceView: View {
                     browse(scope)
                     browserPath = [.notes]
                 }
-                .background(palette.sidebar)
+                .background(browserPalette.sidebar)
                 .navigationTitle("Library")
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
@@ -426,7 +432,7 @@ struct WorkspaceView: View {
                 }
                 .navigationDestination(for: BrowserPage.self) { _ in
                     noteList
-                        .background(palette.paper)
+                        .background(browserPalette.paper)
                         .navigationTitle(store.scopeTitle)
                         #if os(iOS)
                         .navigationBarTitleDisplayMode(.inline)
@@ -447,7 +453,7 @@ struct WorkspaceView: View {
     }
 
     private var closeBrowserButton: some View {
-        toolButton("Close Notes Browser", icon: "x") { browserSheet = nil }
+        toolButton("Close Notes Browser", icon: "x", palette: browserPalette) { browserSheet = nil }
             .keyboardShortcut(.cancelAction)
     }
 
@@ -478,7 +484,7 @@ struct WorkspaceView: View {
             .padding(.vertical, preferences.compactNoteList ? 5 : 8)
             .contentShape(Rectangle())
         }
-        .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: isSelected))
+        .buttonStyle(SurfaceButtonStyle(palette: browserPalette, isActive: isSelected))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .contextMenu {
             noteActions(note)
@@ -496,23 +502,23 @@ struct WorkspaceView: View {
     private func detailedNoteRow(_ note: Note, tags: [NoteTag], isSelected: Bool) -> some View {
         HStack(alignment: .top, spacing: 9) {
             Lucide.image("file-text")
-                .foregroundStyle(isSelected ? palette.accent : palette.secondary)
+                .foregroundStyle(isSelected ? browserPalette.accent : browserPalette.secondary)
                 .padding(.top, 1)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 noteTitle(note, isSelected: isSelected)
                 noteDate(note)
                     .font(.system(size: 11))
-                    .foregroundStyle(palette.secondary)
+                    .foregroundStyle(browserPalette.secondary)
                 if !tags.isEmpty {
                     HStack(spacing: 4) {
                         ForEach(tags.prefix(2)) { tag in
-                            NoteTagPill(tag: tag, palette: palette, icon: store.tagIcon(for: tag), showsFullPath: false)
+                            NoteTagPill(tag: tag, palette: browserPalette, icon: store.tagIcon(for: tag), showsFullPath: false)
                         }
                         if tags.count > 2 {
                             Text("+\(tags.count - 2)")
                                 .font(.caption2)
-                                .foregroundStyle(palette.secondary)
+                                .foregroundStyle(browserPalette.secondary)
                                 .fixedSize()
                                 .accessibilityLabel("\(tags.count - 2) more tags")
                         }
@@ -668,7 +674,7 @@ struct WorkspaceView: View {
                 toolButton("Paragraph Focus", icon: "focus", isActive: preferences.dimsParagraphs) {
                     preferences.dimsParagraphs.toggle()
                 }
-                toolButton("Typewriter Mode", isActive: preferences.typewriterMode) {
+                toolButton("Typewriter Mode", isActive: preferences.typewriterMode, palette: palette) {
                     preferences.typewriterMode.toggle()
                 } icon: {
                     TypewriterIcon()
@@ -747,7 +753,7 @@ struct WorkspaceView: View {
     private var settingsButton: some View {
         #if os(macOS)
         SettingsLink { settingsLabel }
-        .buttonStyle(SurfaceButtonStyle(palette: palette))
+        .buttonStyle(SurfaceButtonStyle(palette: browserPalette))
         #else
         Button {
             if browserSheet == nil {
@@ -759,7 +765,7 @@ struct WorkspaceView: View {
         } label: {
             settingsLabel
         }
-        .buttonStyle(SurfaceButtonStyle(palette: palette))
+        .buttonStyle(SurfaceButtonStyle(palette: browserPalette))
         #endif
     }
 
@@ -898,15 +904,15 @@ struct WorkspaceView: View {
     }
 
     private func toolButton(
-        _ title: String, icon: String, isActive: Bool? = nil, action: @escaping () -> Void
+        _ title: String, icon: String, isActive: Bool? = nil, palette: EditorPalette? = nil, action: @escaping () -> Void
     ) -> some View {
-        toolButton(title, isActive: isActive, action: action) {
+        toolButton(title, isActive: isActive, palette: palette ?? self.palette, action: action) {
             Lucide.image(icon)
         }
     }
 
     private func toolButton<Icon: View>(
-        _ title: String, isActive: Bool?, action: @escaping () -> Void, @ViewBuilder icon: () -> Icon
+        _ title: String, isActive: Bool?, palette: EditorPalette, action: @escaping () -> Void, @ViewBuilder icon: () -> Icon
     ) -> some View {
         Button(action: action) {
             icon()
