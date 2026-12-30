@@ -468,7 +468,7 @@ struct WorkspaceView: View {
             .keyboardShortcut(.cancelAction)
     }
 
-    private func noteRow(_ note: Note) -> some View {
+    @ViewBuilder private func noteRow(_ note: Note) -> some View {
         let isSelected = note.id == store.selectedID
         let status = store.status(for: note.id)
         let tags = status == .active ? store.tags(for: note.id) : []
@@ -477,7 +477,7 @@ struct WorkspaceView: View {
         } else {
             store.folderPath(forNote: note.id)
         }
-        return Button {
+        let row = Button {
             #if os(macOS)
             if status.deletedAt == nil, let openMiniEditor, let event = NSApp.currentEvent,
                event.type == .leftMouseUp, event.clickCount == 2 {
@@ -500,6 +500,11 @@ struct WorkspaceView: View {
         .contextMenu {
             noteActions(note)
                 .labelStyle(.titleAndIcon)
+        }
+        if status == .active, store.organizationLoadError == nil {
+            row.draggable(DraggedNote(id: note.id))
+        } else {
+            row
         }
     }
 

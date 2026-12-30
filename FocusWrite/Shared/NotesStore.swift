@@ -491,14 +491,16 @@ final class NotesStore {
         saveOrganization()
     }
 
-    func moveNote(_ id: UUID, to folder: UUID?) {
+    @discardableResult
+    func moveNote(_ id: UUID, to folder: UUID?) -> Bool {
         guard organizationLoadError == nil, notes.contains(where: { $0.id == id }),
               status(for: id) == .active,
               folder == nil || organization.folders.contains(where: { $0.id == folder }),
-              folderID(for: id) != folder else { return }
+              folderID(for: id) != folder else { return false }
         organization.placements[id] = folder
         if selectedID == id, !includes(id) { scope = folder.map(NoteScope.folder) ?? .unfiled }
         saveOrganization()
+        return true
     }
 
     func setTags(_ tags: [NoteTag], for id: UUID) throws {

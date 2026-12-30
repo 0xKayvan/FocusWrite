@@ -69,6 +69,7 @@ struct NoteBrowserSections<Settings: View>: View {
             }
             scopeButton("Unfiled", icon: "inbox", scope: .unfiled,
                         leadingInset: FolderBranchRow.disclosureWidth + FolderBranchRow.labelInset)
+                .modifier(FolderNoteDrop(store: store, folderID: nil, palette: palette))
 
             let folders = Dictionary(grouping: store.folders, by: \.parentID)
             ForEach(folders[nil, default: []]) { folder in
@@ -165,6 +166,33 @@ struct NoteBrowserSections<Settings: View>: View {
     }
 }
 
+private struct FolderNoteDrop: ViewModifier {
+    let store: NotesStore
+    let folderID: UUID?
+    let palette: EditorPalette
+    @State private var isTargeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .dropDestination(for: DraggedNote.self) { notes, _ in
+                var moved = false
+                for note in notes {
+                    if store.moveNote(note.id, to: folderID) { moved = true }
+                }
+                return moved
+            } isTargeted: {
+                isTargeted = $0 && store.organizationLoadError == nil
+            }
+            .overlay {
+                if isTargeted {
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(palette.accent, lineWidth: 1.5)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
 private struct FolderBranchRow: View {
     static let disclosureWidth: CGFloat = 19
     static let labelInset: CGFloat = 3
@@ -233,6 +261,7 @@ private struct FolderBranchRow: View {
                     .padding(.leading, indentation)
                 }
             }
+            .modifier(FolderNoteDrop(store: store, folderID: folder.id, palette: palette))
             if isExpanded && !children.isEmpty {
                 VStack(alignment: .leading, spacing: sidebarRowSpacing) {
                     ForEach(children) { child in
