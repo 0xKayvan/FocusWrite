@@ -472,6 +472,11 @@ struct WorkspaceView: View {
         let isSelected = note.id == store.selectedID
         let status = store.status(for: note.id)
         let tags = status == .active ? store.tags(for: note.id) : []
+        let folderPath: String? = if case .folder = store.scope {
+            nil
+        } else {
+            store.folderPath(forNote: note.id)
+        }
         return Button {
             #if os(macOS)
             if status.deletedAt == nil, let openMiniEditor, let event = NSApp.currentEvent,
@@ -483,17 +488,11 @@ struct WorkspaceView: View {
             store.select(note.id)
             browserSheet = nil
         } label: {
-            Group {
-                if preferences.compactNoteList {
-                    noteTitle(note, isSelected: isSelected)
-                } else {
-                    detailedNoteRow(note, tags: tags, isSelected: isSelected)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 9)
-            .padding(.vertical, preferences.compactNoteList ? 5 : 8)
-            .contentShape(Rectangle())
+            noteRowLabel(note, tags: tags, folderPath: folderPath, isSelected: isSelected)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 9)
+                .padding(.vertical, preferences.compactNoteList ? 5 : 8)
+                .contentShape(Rectangle())
         }
         .buttonStyle(SurfaceButtonStyle(palette: browserPalette, isActive: isSelected,
                                        highlightVerticalOutset: noteRowSpacing + dividerWidth))
@@ -510,18 +509,34 @@ struct WorkspaceView: View {
             .lineLimit(1)
     }
 
-    private func detailedNoteRow(_ note: Note, tags: [NoteTag], isSelected: Bool) -> some View {
-        HStack(alignment: .top, spacing: 9) {
-            Lucide.image("file-text")
-                .foregroundStyle(isSelected ? browserPalette.accent : browserPalette.secondary)
-                .padding(.top, 1)
-                .accessibilityHidden(true)
+    private func noteRowLabel(_ note: Note, tags: [NoteTag], folderPath: String?, isSelected: Bool) -> some View {
+        let isCompact = preferences.compactNoteList
+        return HStack(alignment: .top, spacing: 9) {
+            if !isCompact {
+                Lucide.image("file-text")
+                    .foregroundStyle(isSelected ? browserPalette.accent : browserPalette.secondary)
+                    .padding(.top, 1)
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 4) {
                 noteTitle(note, isSelected: isSelected)
-                noteDate(note)
+                if !isCompact {
+                    noteDate(note)
+                        .font(.system(size: 11))
+                        .foregroundStyle(browserPalette.secondary)
+                }
+                if let folderPath {
+                    Label {
+                        Text(folderPath).lineLimit(1).truncationMode(.head)
+                    } icon: {
+                        Lucide.image("folder", size: 12)
+                    }
                     .font(.system(size: 11))
                     .foregroundStyle(browserPalette.secondary)
-                if !tags.isEmpty {
+                    .help(folderPath)
+                    .accessibilityLabel("Folder \(folderPath)")
+                }
+                if !isCompact, !tags.isEmpty {
                     HStack(spacing: 4) {
                         ForEach(tags.prefix(2)) { tag in
                             NoteTagPill(tag: tag, palette: browserPalette, icon: store.tagIcon(for: tag), showsFullPath: false)

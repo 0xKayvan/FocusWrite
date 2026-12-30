@@ -435,6 +435,12 @@ final class NotesStore {
         organization.placements[id]
     }
 
+    func folderPath(forNote noteID: UUID) -> String? {
+        guard let id = folderID(for: noteID),
+              let folder = organization.folders.first(where: { $0.id == id }) else { return nil }
+        return folderPath(for: folder)
+    }
+
     func tags(for id: UUID) -> [NoteTag] {
         organization.tags[id] ?? []
     }
