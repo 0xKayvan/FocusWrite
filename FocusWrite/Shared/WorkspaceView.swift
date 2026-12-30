@@ -18,6 +18,8 @@ struct WorkspaceView: View {
     @State private var pendingSearchResult: (Note, String?)?
     @State private var tagsCandidate: Note?
     @State private var pendingTagsCandidate: Note?
+    @State private var sidebarResize: SidebarResize?
+    @GestureState private var draggingSidebar: Sidebar?
     #if os(iOS)
     @State private var showsSettings = false
     @State private var opensSettingsOnDismiss = false
@@ -42,6 +44,35 @@ struct WorkspaceView: View {
 
     private enum BrowserLayout {
         case columns, noteList, sheet
+    }
+
+    private enum Sidebar: String {
+        case library = "Library"
+        case notes = "Notes"
+
+        var minimumWidth: CGFloat { self == .library ? 150 : 192 }
+    }
+
+    private struct SidebarWidths {
+        var library: CGFloat = 0
+        var notes: CGFloat = 0
+
+        subscript(sidebar: Sidebar) -> CGFloat {
+            get { sidebar == .library ? library : notes }
+            set {
+                switch sidebar {
+                case .library: library = newValue
+                case .notes: notes = newValue
+                }
+            }
+        }
+    }
+
+    private struct SidebarResize {
+        let sidebar: Sidebar
+        let startWidth: CGFloat
+        var widths: SidebarWidths
+        var isCollapsed = false
     }
 
     private enum BrowserSheet: String, Identifiable {
@@ -78,8 +109,8 @@ struct WorkspaceView: View {
         }
     }
 
-    private let libraryWidth: CGFloat = 182
-    private let noteListWidth: CGFloat = 224
+    private let minimumEditorWidth: CGFloat = 340
+    private let sidebarCollapseWidth: CGFloat = 20
     private let noteHeaderSpacing: CGFloat = 4
     private let noteRowSpacing: CGFloat = 3
     private let dividerWidth: CGFloat = 1
@@ -101,6 +132,19 @@ struct WorkspaceView: View {
         #endif
     }
 
+    private var resizeHandleWidth: CGFloat {
+        #if os(macOS)
+        10
+        #else
+        20
+        #endif
+    }
+
+    private var collapsedSidebar: Sidebar? {
+        guard let sidebarResize, sidebarResize.isCollapsed else { return nil }
+        return sidebarResize.sidebar
+    }
+
     var body: some View {
         noteActionAlerts(for: workspace, isActive: browserSheet == nil)
     }
@@ -108,21 +152,30 @@ struct WorkspaceView: View {
     private var workspace: some View {
         GeometryReader { geometry in
             let layout = browserLayout(for: geometry.size.width)
-            let showsNotes = preferences.showsSidebar && layout != .sheet
-            let showsLibrary = showsNotes && preferences.showsLibrarySidebar && layout == .columns
-            let librarySpace = showsLibrary ? libraryWidth + dividerWidth : 0
-            let notesWidth = noteListWidth + (showsLibrary ? 0 : toolSize.width + noteHeaderSpacing)
+            let notesEnabled = preferences.showsSidebar && layout != .sheet
+            let libraryEnabled = notesEnabled && preferences.showsLibrarySidebar && layout == .columns
+            let showsNotes = notesEnabled && collapsedSidebar != .notes
+            let showsLibrary = libraryEnabled && showsNotes && collapsedSidebar != .library
+            let libraryButtonSpace = toolSize.width + noteHeaderSpacing
+            let notesHeaderExtra = libraryEnabled ? 0 : libraryButtonSpace
+            let dividerSpace = dividerWidth * (libraryEnabled ? 2 : 1)
+            let sidebarBudget = geometry.size.width - minimumEditorWidth - dividerSpace
+            let widths = displayedSidebarWidths(budget: sidebarBudget, showsLibrary: libraryEnabled,
+                                                showsNotes: notesEnabled, notesHeaderExtra: notesHeaderExtra)
+            let notesWidth = widths.notes + (libraryEnabled && collapsedSidebar == .library ? libraryButtonSpace : 0)
+            let librarySpace = showsLibrary ? widths.library + dividerWidth : 0
             let notesSpace = showsNotes ? notesWidth + dividerWidth : 0
             let editorWidth = geometry.size.width - librarySpace - notesSpace
             let usesInlineContents = layout != .sheet && editorWidth >= 580
             HStack(spacing: 0) {
                 if layout == .columns {
-                    sidebar(width: libraryWidth, isVisible: showsLibrary) {
+                    sidebar(width: libraryEnabled ? widths.library : preferences.librarySidebarWidth, isVisible: showsLibrary) {
                         libraryPane(browse: browse)
                     }
                 }
                 if layout != .sheet {
-                    sidebar(width: notesWidth, isVisible: showsNotes) {
+                    sidebar(width: notesEnabled ? notesWidth : preferences.noteListSidebarWidth + notesHeaderExtra,
+                            isVisible: showsNotes) {
                         noteListPane(layout: layout, showsLibrary: showsLibrary)
                     }
                 }
@@ -141,8 +194,29 @@ struct WorkspaceView: View {
                 }
                 .background(palette.paper)
             }
+            .overlay(alignment: .leading) {
+                ZStack(alignment: .leading) {
+                    // Keep the handle mounted until a drag finishes so reversing can reopen the sidebar.
+                    if libraryEnabled {
+                        sidebarResizeHandle(.library, widths: widths, extraWidth: 0, maximumWidth: sidebarBudget - widths.notes,
+                                            isVisible: showsLibrary)
+                            .offset(x: widths.library + (dividerWidth - resizeHandleWidth) / 2)
+                    }
+                    if notesEnabled {
+                        let edge = showsNotes ? librarySpace + notesSpace : widths.library + widths.notes + dividerSpace
+                        sidebarResizeHandle(.notes, widths: widths, extraWidth: notesHeaderExtra,
+                                            maximumWidth: sidebarBudget - widths.library, isVisible: showsNotes)
+                            .offset(x: edge - (resizeHandleWidth + dividerWidth) / 2)
+                    }
+                }
+            }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: preferences.showsSidebar)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: preferences.showsLibrarySidebar)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: collapsedSidebar)
+            .onChange(of: draggingSidebar) { _, sidebar in
+                if sidebar == nil { sidebarResize = nil }
+            }
+            .onChange(of: geometry.size.width) { _, _ in sidebarResize = nil }
         }
         .foregroundStyle(palette.ink)
         .tint(palette.accent)
@@ -194,6 +268,96 @@ struct WorkspaceView: View {
             finder.update(source: note.text, reset: true)
         }
         .onDisappear { store.saveNow() }
+    }
+
+    private func displayedSidebarWidths(
+        budget: CGFloat, showsLibrary: Bool, showsNotes: Bool, notesHeaderExtra: CGFloat
+    ) -> SidebarWidths {
+        guard showsNotes else { return SidebarWidths() }
+        let preferred = sidebarResize?.widths ?? SidebarWidths(
+            library: preferences.librarySidebarWidth, notes: preferences.noteListSidebarWidth + notesHeaderExtra
+        )
+        let notesMinimum = Sidebar.notes.minimumWidth + notesHeaderExtra
+        let library = showsLibrary ? max(Sidebar.library.minimumWidth, min(preferred.library, budget - notesMinimum)) : 0
+        let notes = max(notesMinimum, min(preferred.notes, budget - library))
+        return SidebarWidths(library: library, notes: notes)
+    }
+
+    private func sidebarResizeHandle(
+        _ sidebar: Sidebar, widths: SidebarWidths, extraWidth: CGFloat, maximumWidth: CGFloat, isVisible: Bool
+    ) -> some View {
+        let width = widths[sidebar]
+        let minimum = sidebar.minimumWidth + extraWidth
+        let limits = minimum...max(minimum, maximumWidth)
+        return Color.clear
+            .frame(width: resizeHandleWidth)
+            .frame(maxHeight: .infinity)
+            .overlay {
+                if isVisible && draggingSidebar == sidebar {
+                    Rectangle().fill(browserPalette.accent).frame(width: dividerWidth)
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                .updating($draggingSidebar) { _, dragging, _ in dragging = sidebar }
+                .onChanged { value in
+                    guard preferences.showsSidebar, sidebar != .library || preferences.showsLibrarySidebar else { return }
+                    let resize = sidebarResize ?? SidebarResize(sidebar: sidebar, startWidth: width, widths: widths)
+                    guard resize.sidebar == sidebar else { return }
+                    resizeSidebar(resize, translation: value.translation.width, limits: limits, extraWidth: extraWidth)
+                }
+                .onEnded { value in
+                    guard let resize = sidebarResize, resize.sidebar == sidebar else { return }
+                    resizeSidebar(resize, translation: value.translation.width, limits: limits, extraWidth: extraWidth, finished: true)
+                })
+            #if os(macOS)
+            .pointerStyle(.columnResize)
+            #endif
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(sidebar.rawValue) Sidebar Width")
+            .accessibilityValue("\(Int(width.rounded())) points")
+            .accessibilityAdjustableAction { direction in
+                let newWidth: CGFloat
+                switch direction {
+                case .increment: newWidth = min(limits.upperBound, width + 12)
+                case .decrement: newWidth = max(limits.lowerBound, width - 12)
+                @unknown default: return
+                }
+                if newWidth != width { saveSidebarWidth(newWidth - extraWidth, for: sidebar) }
+            }
+            .accessibilityHidden(!isVisible)
+            .allowsHitTesting(isVisible || draggingSidebar == sidebar)
+    }
+
+    private func resizeSidebar(
+        _ resize: SidebarResize, translation: CGFloat, limits: ClosedRange<CGFloat>, extraWidth: CGFloat, finished: Bool = false
+    ) {
+        let proposedWidth = resize.startWidth + translation
+        let isCollapsed = proposedWidth <= sidebarCollapseWidth
+        let width = min(limits.upperBound, max(limits.lowerBound, proposedWidth.rounded()))
+        if finished {
+            if isCollapsed {
+                switch resize.sidebar {
+                case .library: preferences.showsLibrarySidebar = false
+                case .notes: preferences.showsSidebar = false
+                }
+            } else if width != resize.startWidth {
+                saveSidebarWidth(width - extraWidth, for: resize.sidebar)
+            }
+            sidebarResize = nil
+        } else {
+            var resize = resize
+            resize.widths[resize.sidebar] = width
+            resize.isCollapsed = isCollapsed
+            sidebarResize = resize
+        }
+    }
+
+    private func saveSidebarWidth(_ width: CGFloat, for sidebar: Sidebar) {
+        switch sidebar {
+        case .library: preferences.librarySidebarWidth = width
+        case .notes: preferences.noteListSidebarWidth = width
+        }
     }
 
     private func sidebar<Content: View>(width: CGFloat, isVisible: Bool, @ViewBuilder content: () -> Content) -> some View {

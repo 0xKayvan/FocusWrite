@@ -107,6 +107,12 @@ final class EditorPreferences {
     var showsLibrarySidebar: Bool {
         didSet { defaults.set(showsLibrarySidebar, forKey: "showsLibrarySidebar") }
     }
+    var librarySidebarWidth: CGFloat {
+        didSet { defaults.set(Double(librarySidebarWidth), forKey: "librarySidebarWidth") }
+    }
+    var noteListSidebarWidth: CGFloat {
+        didSet { defaults.set(Double(noteListSidebarWidth), forKey: "noteListSidebarWidth") }
+    }
     var compactNoteList: Bool {
         didSet { defaults.set(compactNoteList, forKey: "compactNoteList") }
     }
@@ -153,6 +159,10 @@ final class EditorPreferences {
         let showsNotes = defaults.object(forKey: "showsSidebar") as? Bool ?? true
         showsSidebar = showsNotes
         showsLibrarySidebar = defaults.object(forKey: "showsLibrarySidebar") as? Bool ?? showsNotes
+        let libraryWidth = defaults.double(forKey: "librarySidebarWidth")
+        librarySidebarWidth = libraryWidth.isFinite && libraryWidth > 0 ? libraryWidth : 182
+        let notesWidth = defaults.double(forKey: "noteListSidebarWidth")
+        noteListSidebarWidth = notesWidth.isFinite && notesWidth > 0 ? notesWidth : 224
         compactNoteList = defaults.bool(forKey: "compactNoteList")
         noteListSort = defaults.string(forKey: "noteListSort").flatMap(NoteListSort.init(rawValue:)) ?? .edited
         showsContents = defaults.object(forKey: "showsContents") as? Bool ?? true
