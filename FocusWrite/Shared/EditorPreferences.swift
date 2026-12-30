@@ -39,7 +39,12 @@ enum WritingFontRole: String, CaseIterable, Identifiable {
     case code = "Code Blocks"
 
     var id: Self { self }
-    var sizes: ClosedRange<Double> { self == .heading ? 12...72 : 11...36 }
+    var minimumSize: Double { self == .heading ? 12 : 11 }
+
+    fileprivate func validatedSize(_ size: Double?) -> Double? {
+        guard let size, size.isFinite else { return nil }
+        return max(minimumSize, size)
+    }
 
     fileprivate func defaultSize(bodySize: Double = 16) -> Double {
         self == .heading ? (bodySize * 1.5).rounded() : bodySize
@@ -124,19 +129,16 @@ final class EditorPreferences {
         width = defaults.string(forKey: "writingWidth").flatMap(WritingWidth.init(rawValue:)) ?? .medium
         writingDirection = defaults.string(forKey: "writingDirection").flatMap(WritingDirection.init(rawValue:)) ?? .automatic
         let bodyFamily = defaults.string(forKey: "writingFont") ?? Self.systemMonospace
-        let bodySize = (defaults.object(forKey: "writingFontSize") as? Double).map {
-            min(36, max(11, $0))
-        } ?? WritingFontRole.body.defaultSize()
+        let bodySize = WritingFontRole.body.validatedSize(defaults.object(forKey: "writingFontSize") as? Double)
+            ?? WritingFontRole.body.defaultSize()
         fontFamily = bodyFamily
         fontSize = bodySize
         bodyWeightID = defaults.string(forKey: "writingFontWeight")
         let headingFamily = defaults.string(forKey: "headingFont") ?? bodyFamily
-        let headingSize = (defaults.object(forKey: "headingFontSize") as? Double).map {
-            min(72, max(12, $0))
-        } ?? WritingFontRole.heading.defaultSize(bodySize: bodySize)
-        let codeSize = (defaults.object(forKey: "codeFontSize") as? Double).map {
-            min(36, max(11, $0))
-        } ?? WritingFontRole.code.defaultSize(bodySize: bodySize)
+        let headingSize = WritingFontRole.heading.validatedSize(defaults.object(forKey: "headingFontSize") as? Double)
+            ?? WritingFontRole.heading.defaultSize(bodySize: bodySize)
+        let codeSize = WritingFontRole.code.validatedSize(defaults.object(forKey: "codeFontSize") as? Double)
+            ?? WritingFontRole.code.defaultSize(bodySize: bodySize)
         headingFontFamily = headingFamily
         headingFontSize = headingSize
         headingWeightID = defaults.string(forKey: "headingFontWeight")
@@ -212,7 +214,7 @@ final class EditorPreferences {
     }
 
     func setSize(_ size: Double, for role: WritingFontRole) {
-        let size = min(role.sizes.upperBound, max(role.sizes.lowerBound, size))
+        guard let size = role.validatedSize(size) else { return }
         switch role {
         case .body: fontSize = size
         case .heading: headingFontSize = size

@@ -288,7 +288,7 @@ private struct FontSettingsView: View {
                         HStack(spacing: 5) {
                             Text(preferences.family(for: role))
                                 .lineLimit(1)
-                            Text("\(Int(preferences.size(for: role))) pt")
+                            Text("\(preferences.size(for: role), format: .number.precision(.fractionLength(0...2))) pt")
                                 .monospacedDigit()
                                 .foregroundStyle(palette.secondary)
                                 .fixedSize()
@@ -365,6 +365,7 @@ struct FontPicker: View {
         let weights = EditorFontWeight.choices(for: selectedFamily)
         let weightID = preferences.weightID(for: role)
         let selectedPreview = weights.first { $0.id == weightID }.map { EditorFonts.resize($0.font, to: 14) }
+        let size = preferences.size(for: role)
         VStack(alignment: .leading, spacing: 12) {
             Text(role.pickerTitle)
                 .font(.headline)
@@ -424,11 +425,12 @@ struct FontPicker: View {
             }
 
             HStack {
-                Stepper(value: Binding(
-                    get: { preferences.size(for: role) },
-                    set: { preferences.setSize($0, for: role) }
-                ), in: role.sizes, step: 1) {
-                    Text("Size \(Int(preferences.size(for: role))) pt")
+                Stepper(onIncrement: {
+                    preferences.setSize(preferences.size(for: role) + 1, for: role)
+                }, onDecrement: size > role.minimumSize ? {
+                    preferences.setSize(preferences.size(for: role) - 1, for: role)
+                } : nil) {
+                    Text("Size \(size, format: .number.precision(.fractionLength(0...2))) pt")
                         .monospacedDigit()
                 }
                 .fixedSize()
