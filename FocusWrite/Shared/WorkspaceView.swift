@@ -17,7 +17,10 @@ struct WorkspaceView: View {
     @State private var librarySearch: NoteLibrarySearchMode?
     @State private var pendingSearchResult: (Note, String?)?
     @State private var tagsCandidate: Note?
+    @State private var today = DailyNoteDay()
     @State private var pendingTagsCandidate: Note?
+    @State private var dateCandidate: Note?
+    @State private var pendingDateCandidate: Note?
     @State private var sidebarResize: SidebarResize?
     @GestureState private var draggingSidebar: Sidebar?
     #if os(iOS)
@@ -255,6 +258,9 @@ struct WorkspaceView: View {
         .sheet(item: $tagsCandidate) { note in
             NoteTagEditor(store: store, note: note, palette: palette)
         }
+        .sheet(item: $dateCandidate) { note in
+            DailyNoteDateEditor(store: store, note: note, palette: palette)
+        }
         .sheet(item: $librarySearch, onDismiss: openPendingSearchResult) { mode in
             NoteLibrarySearchView(notes: store.activeNotes, mode: mode, palette: palette) { note, query in
                 pendingSearchResult = (note, query)
@@ -265,7 +271,11 @@ struct WorkspaceView: View {
             #if os(iOS)
             if phase == .active { store.purgeExpiredTrash() }
             #endif
+            if phase == .active { today = DailyNoteDay() }
             if phase != .active { store.saveNow() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in
+            today = DailyNoteDay()
         }
         .onChange(of: store.selectedID) { _, _ in
             showsContentsSheet = false
@@ -473,7 +483,7 @@ struct WorkspaceView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: noteRowSpacing) {
-                    let notes = preferences.noteListSort.sorted(store.visibleNotes)
+                    let notes = store.visibleNotes(sortedBy: preferences.noteListSort)
                     if notes.isEmpty {
                         Text(emptyScopeMessage)
                             .font(.subheadline)
@@ -481,7 +491,17 @@ struct WorkspaceView: View {
                             .padding(8)
                     }
                     ForEach(Array(notes.enumerated()), id: \.element.id) { index, note in
-                        let hasNextNote = index + 1 < notes.count
+                        let month = dailyNoteMonth(note)
+                        let hasNextNote = index + 1 < notes.count && dailyNoteMonth(notes[index + 1]) == month
+                        if let month, index == 0 || dailyNoteMonth(notes[index - 1]) != month {
+                            Text(month)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(browserPalette.secondary)
+                                .padding(.horizontal, 8)
+                                .padding(.top, index == 0 ? 0 : 10)
+                                .frame(minHeight: 24)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                         noteRow(note)
                             .padding(.bottom, hasNextNote ? noteRowSpacing + dividerWidth : 0)
                             .background(alignment: .bottom) {
@@ -506,8 +526,13 @@ struct WorkspaceView: View {
         }
     }
 
+    private func dailyNoteMonth(_ note: Note) -> String? {
+        store.scope == .daily ? store.dailyNoteDay(for: note.id)?.monthTitle : nil
+    }
+
     private var emptyScopeMessage: String {
         switch store.scope {
+        case .daily: "No daily notes"
         case .archive: "No archived notes"
         case .trash: "Trash is empty"
         default: "No notes"
@@ -567,12 +592,14 @@ struct WorkspaceView: View {
     private var noteListOptions: some View {
         Menu {
             Toggle("Compact List", isOn: $preferences.compactNoteList)
-            Picker("Sort By", selection: $preferences.noteListSort) {
-                ForEach(NoteListSort.allCases, id: \.self) { sort in
-                    Text(sort.rawValue).tag(sort)
+            if store.scope != .daily {
+                Picker("Sort By", selection: $preferences.noteListSort) {
+                    ForEach(NoteListSort.allCases, id: \.self) { sort in
+                        Text(sort.rawValue).tag(sort)
+                    }
                 }
+                .pickerStyle(.inline)
             }
-            .pickerStyle(.inline)
         } label: {
             WorkspaceMenuIcon(name: "layout-list", size: toolSize, color: browserPalette.ink)
         }
@@ -592,12 +619,22 @@ struct WorkspaceView: View {
         }
     }
 
+    private var dailyNoteTitle: String {
+        store.dailyNoteID(for: today) == nil ? "New Daily Note" : "Open Today’s Note"
+    }
+
     @ViewBuilder private var noteListAction: some View {
         if store.scope == .trash {
             toolButton("Empty Trash", icon: "trash", palette: browserPalette) {
                 noteRemoval = .emptyTrash(store.visibleNotes.map(\.id))
             }
             .disabled(store.visibleNotes.isEmpty)
+        } else if store.scope == .daily {
+            toolButton(dailyNoteTitle, icon: "calendar-plus", palette: browserPalette) {
+                store.openDailyNote()
+                browserSheet = nil
+            }
+            .disabled(store.organizationLoadError != nil)
         } else {
             newNoteButton
         }
@@ -707,13 +744,23 @@ struct WorkspaceView: View {
         let isCompact = preferences.compactNoteList
         return HStack(alignment: .top, spacing: 9) {
             if !isCompact {
-                Lucide.image("file-text")
+                Lucide.image(store.dailyNoteDay(for: note.id) == nil ? "file-text" : "calendar-days")
                     .foregroundStyle(isSelected ? browserPalette.accent : browserPalette.secondary)
                     .padding(.top, 1)
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
-                noteTitle(note, isSelected: isSelected)
+                HStack(spacing: 6) {
+                    noteTitle(note, isSelected: isSelected)
+                    if isCompact, store.scope == .daily,
+                       let dayLabel = compactDayLabel(note) {
+                        Spacer(minLength: 0)
+                        Text(dayLabel)
+                            .font(.system(size: 11))
+                            .foregroundStyle(browserPalette.secondary)
+                            .fixedSize()
+                    }
+                }
                 if !isCompact {
                     noteDate(note)
                         .font(.system(size: 11))
@@ -748,9 +795,21 @@ struct WorkspaceView: View {
         }
     }
 
+    private func compactDayLabel(_ note: Note) -> String? {
+        guard let day = store.dailyNoteDay(for: note.id) else { return nil }
+        if let relative = day.relativeTitle(to: today) { return relative }
+        return note.title == day.title ? nil : day.date?.formatted(.dateTime.month(.abbreviated).day())
+    }
+
     private func noteDate(_ note: Note) -> Text {
         if let expiration = store.trashExpirationDate(for: note.id) {
             Text("Deletes \(expiration, format: .dateTime.month(.abbreviated).day())")
+        } else if store.scope == .daily, let day = store.dailyNoteDay(for: note.id), let date = day.date {
+            if let relative = day.relativeTitle(to: today) {
+                Text(relative)
+            } else {
+                Text(date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+            }
         } else {
             Text(note.modified, format: .dateTime.month(.abbreviated).day().year())
         }
@@ -778,7 +837,8 @@ struct WorkspaceView: View {
                         Button {
                             store.moveNote(note.id, to: nil)
                         } label: {
-                            Lucide.label("Unfiled", store.folderID(for: note.id) == nil ? "check" : "inbox")
+                            Lucide.label(store.dailyNoteDay(for: note.id) == nil ? "Unfiled" : "No Folder",
+                                         store.folderID(for: note.id) == nil ? "check" : "inbox")
                         }
                         ForEach(store.folders) { folder in
                             Button {
@@ -791,6 +851,9 @@ struct WorkspaceView: View {
                         Lucide.label("Move to Folder", "folder")
                     }
                     Button { editTags(note) } label: { Lucide.label("Edit Tags…", "tag") }
+                    if store.dailyNoteDay(for: note.id) != nil {
+                        Button { changeDate(note) } label: { Lucide.label("Change Date…", "calendar-days") }
+                    }
                     Divider()
                 }
                 Button {
@@ -838,7 +901,20 @@ struct WorkspaceView: View {
         tagsCandidate = note
     }
 
+    private func changeDate(_ note: Note) {
+        if browserSheet != nil {
+            pendingDateCandidate = note
+            browserSheet = nil
+            return
+        }
+        dateCandidate = note
+    }
+
     private func browserDidDismiss() {
+        if let pendingDateCandidate {
+            dateCandidate = pendingDateCandidate
+            self.pendingDateCandidate = nil
+        }
         if let pendingTagsCandidate {
             tagsCandidate = pendingTagsCandidate
             self.pendingTagsCandidate = nil
@@ -1047,7 +1123,12 @@ struct WorkspaceView: View {
                         .font(.headline)
                         .foregroundStyle(palette.secondary)
                 }
-                Button(action: store.createNote) { Lucide.label("New Note", "notebook-pen") }
+                if store.scope == .daily {
+                    Button { store.openDailyNote() } label: { Lucide.label(dailyNoteTitle, "calendar-plus") }
+                        .disabled(store.organizationLoadError != nil)
+                } else {
+                    Button(action: store.createNote) { Lucide.label("New Note", "notebook-pen") }
+                }
             }
         }
     }
@@ -1098,6 +1179,25 @@ struct WorkspaceView: View {
             Spacer()
 
             if store.scope != .trash, let note = store.selectedNote {
+                if let date = store.dailyNoteDay(for: note.id)?.date {
+                    Button {
+                        changeDate(note)
+                    } label: {
+                        Label {
+                            Text(date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
+                                .lineLimit(1)
+                        } icon: {
+                            Lucide.image("calendar-days", size: 13)
+                        }
+                        .padding(.horizontal, 6)
+                        .frame(height: 24)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SurfaceButtonStyle(palette: palette))
+                    .disabled(store.organizationLoadError != nil || store.status(for: note.id) != .active)
+                    .help("Change Date")
+                    .accessibilityHint("Changes the date of this daily note")
+                }
                 if store.organizationLoadError == nil, store.status(for: note.id) == .active {
                     Button {
                         editTags(note)

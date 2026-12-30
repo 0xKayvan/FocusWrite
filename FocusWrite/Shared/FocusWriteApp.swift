@@ -24,6 +24,8 @@ struct FocusWriteApp: App {
             CommandGroup(replacing: .newItem) {
                 Button(action: desktop.store.createNote) { Lucide.label("New Note", "notebook-pen") }
                     .keyboardShortcut(DesktopCommandShortcut.newNote.shortcut)
+                Button(action: desktop.showTodaysNote) { Lucide.label("Today’s Note", "calendar-plus") }
+                    .keyboardShortcut(DesktopCommandShortcut.todaysNote.shortcut)
                 Button(action: desktop.newMiniNote) { Lucide.label("New Mini Note", "app-window") }
             }
 

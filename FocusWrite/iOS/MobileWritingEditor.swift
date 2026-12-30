@@ -31,7 +31,7 @@ struct WritingEditor: UIViewRepresentable {
         finder?.returnFocus = { [weak view] in view?.becomeFirstResponder() }
         slashMenu.perform = { [weak view] command, range in view?.insert(command, replacing: range) }
         updateUIView(view, context: context)
-        if source == Note.initialText {
+        if Note.startsAtEnd(source) {
             view.selectedRange = NSRange(location: source.utf16.count, length: 0)
         }
         return view
@@ -176,7 +176,8 @@ final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelega
     func updateSource(_ source: String) {
         guard text != source else { return }
         preservedScrollAnchor = nil
-        let location = min(selectedRange.location, source.utf16.count)
+        let caret = selectedRange.location
+        let location = caret == text.utf16.count ? source.utf16.count : min(caret, source.utf16.count)
         text = source
         undoManager?.removeAllActions()
         selectedRange = NSRange(location: location, length: 0)

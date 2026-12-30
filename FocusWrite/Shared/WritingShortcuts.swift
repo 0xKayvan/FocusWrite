@@ -109,6 +109,7 @@ extension KeyboardShortcut {
 #if os(macOS)
 enum DesktopCommandShortcut: String, CaseIterable {
     case newNote = "New Note"
+    case todaysNote = "Today’s Note"
     case sidebar = "Toggle Sidebars"
     case chooseFont = "Choose Font"
     case increaseFontSize = "Increase Font Size"
@@ -121,6 +122,7 @@ enum DesktopCommandShortcut: String, CaseIterable {
     var shortcut: KeyboardShortcut {
         switch self {
         case .newNote: KeyboardShortcut("n")
+        case .todaysNote: KeyboardShortcut("d", modifiers: [.command, .shift])
         case .sidebar: KeyboardShortcut("/")
         case .chooseFont: KeyboardShortcut("t")
         case .increaseFontSize: KeyboardShortcut("=")

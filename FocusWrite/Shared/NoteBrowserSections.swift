@@ -25,6 +25,7 @@ struct NoteBrowserSections<Settings: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(spacing: sidebarRowSpacing) {
                 scopeButton("All Notes", icon: "notebook-text", scope: .all)
+                scopeButton("Daily Notes", icon: "calendar-days", scope: .daily)
                 scopeButton("Archive", icon: "archive", scope: .archive)
                 scopeButton("Trash", icon: "trash", scope: .trash)
             }

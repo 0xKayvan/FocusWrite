@@ -34,7 +34,7 @@ struct WritingEditor: NSViewRepresentable {
             editor?.insert(command, replacing: range)
         }
         view.editor.string = source
-        if source == Note.initialText {
+        if Note.startsAtEnd(source) {
             view.editor.setSelectedRange(NSRange(location: source.utf16.count, length: 0))
         }
         view.onChange = onChange
@@ -211,7 +211,8 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
     func updateSource(_ text: String) {
         guard editor.string != text else { return }
         preservedScrollAnchor = nil
-        let location = min(editor.selectedRange().location, text.utf16.count)
+        let caret = editor.selectedRange().location
+        let location = caret == editor.string.utf16.count ? text.utf16.count : min(caret, text.utf16.count)
         editor.breakUndoCoalescing()
         editor.string = text
         editor.undoManager?.removeAllActions()

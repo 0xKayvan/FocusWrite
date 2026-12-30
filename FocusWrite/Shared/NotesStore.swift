@@ -4,6 +4,11 @@ import Observation
 struct Note: Identifiable {
     static let initialText = "# "
 
+    /// New notes hold only a heading, so writing starts after it.
+    static func startsAtEnd(_ text: String) -> Bool {
+        text == initialText || (text.hasPrefix("# ") && text.hasSuffix("\n\n") && !text.dropLast(2).contains(where: \.isNewline))
+    }
+
     let id: UUID
     fileprivate let fileName: String
     fileprivate(set) var text: String
@@ -89,6 +94,17 @@ final class NotesStore {
         notes.filter { includes($0.id) }
     }
 
+    func visibleNotes(sortedBy sort: NoteListSort?) -> [Note] {
+        let visible = visibleNotes
+        guard scope == .daily, let days = organization.dailyNotes else { return sort?.sorted(visible) ?? visible }
+        return visible.sorted { left, right in
+            guard let leftDay = days[left.id], let rightDay = days[right.id], leftDay != rightDay else {
+                return left.id.uuidString < right.id.uuidString
+            }
+            return leftDay > rightDay
+        }
+    }
+
     var activeNotes: [Note] {
         notes.filter { status(for: $0.id) == .active }
     }
@@ -117,6 +133,7 @@ final class NotesStore {
     var scopeTitle: String {
         switch scope {
         case .all: "All Notes"
+        case .daily: "Daily Notes"
         case .unfiled: "Unfiled"
         case .folder(let id): folders.first { $0.id == id }?.name ?? "Folder"
         case .tag(let tag): tag.label
@@ -178,8 +195,7 @@ final class NotesStore {
         self.scope = scope
         if case .tag = scope { tagSelectionRequest = UUID() }
         if let selectedID, includes(selectedID) { return }
-        let visible = visibleNotes
-        changeSelection(to: (sort?.sorted(visible) ?? visible).first?.id)
+        changeSelection(to: visibleNotes(sortedBy: sort).first?.id)
     }
 
     private func changeSelection(to id: UUID?) {
@@ -216,12 +232,49 @@ final class NotesStore {
         createNote(id: UUID(), text: Note.initialText, selecting: selecting)
     }
 
+    func dailyNoteDay(for id: UUID) -> DailyNoteDay? {
+        organization.dailyNotes?[id]
+    }
+
+    func dailyNoteID(for day: DailyNoteDay) -> UUID? {
+        let ids = notes.lazy.map(\.id).filter { self.dailyNoteDay(for: $0) == day }
+        return ids.first { self.status(for: $0) == .active } ?? ids.first { self.status(for: $0) == .archived }
+    }
+
+    func changeDailyNoteDay(of id: UUID, to day: DailyNoteDay) throws {
+        guard organizationLoadError == nil else { throw NoteOrganizationError.unavailable }
+        guard status(for: id) == .active, let note = notes.first(where: { $0.id == id }),
+              let previous = dailyNoteDay(for: id), previous != day else { return }
+        guard dailyNoteID(for: day) == nil else { throw NoteOrganizationError.dayTaken }
+        organization.dailyNotes?[id] = day
+        updateText(previous.retitling(note.text, to: day), for: id)
+        saveOrganization()
+    }
+
+    /// Opens the note for `day`, creating it first if needed.
     @discardableResult
-    private func createNote(id: UUID, text: String, selecting: Bool) -> UUID {
+    func openDailyNote(for day: DailyNoteDay = DailyNoteDay(), selecting: Bool = true) -> UUID? {
+        if let id = dailyNoteID(for: day) {
+            if selecting {
+                if status(for: id) == .active { scope = .daily }
+                select(id)
+            }
+            return id
+        }
+        guard organizationLoadError == nil else { return nil }
+        return createNote(id: UUID(), text: day.noteText, day: day, selecting: selecting)
+    }
+
+    @discardableResult
+    private func createNote(id: UUID, text: String, day: DailyNoteDay? = nil, selecting: Bool) -> UUID {
         let now = Date.now
         let note = Note(id: id, fileName: id.uuidString + ".md", text: text, created: now, modified: now)
         notes.insert(note, at: 0)
-        if selecting {
+        if let day {
+            organization.dailyNotes = (organization.dailyNotes ?? [:]).merging([id: day]) { $1 }
+            organizationNeedsSave = true
+            if selecting { scope = .daily }
+        } else if selecting {
             switch scope {
             case .folder(let folder):
                 organization.placements[id] = folder
@@ -229,7 +282,7 @@ final class NotesStore {
             case .tag(let tag):
                 organization.tags[id] = [tag]
                 organizationNeedsSave = true
-            case .archive, .trash:
+            case .daily, .archive, .trash:
                 scope = .all
             case .all, .unfiled:
                 break
@@ -338,9 +391,12 @@ final class NotesStore {
 
         saveNow()
         guard !pending.contains(id) else { throw NoteOrganizationError.noteNotSaved }
-        let visible = visibleNotes
-        let visibleIndex = (sort?.sorted(visible) ?? visible).firstIndex { $0.id == id }
+        let visibleIndex = visibleNotes(sortedBy: sort).firstIndex { $0.id == id }
         var updated = organization
+        if self.status(for: id).deletedAt != nil, let day = dailyNoteDay(for: id), dailyNoteID(for: day) != nil {
+            // Another note took this day while this one was in Trash.
+            updated.dailyNotes?.removeValue(forKey: id)
+        }
         updated.setStatus(status, for: id)
         try writeOrganization(updated)
         organization = updated
@@ -374,8 +430,7 @@ final class NotesStore {
         let trashed = ids.filter { status(for: $0).deletedAt != nil }
         guard !trashed.isEmpty else { return }
 
-        let visible = visibleNotes
-        let visibleIndex = (sort?.sorted(visible) ?? visible).firstIndex { $0.id == selectedID }
+        let visibleIndex = visibleNotes(sortedBy: sort).firstIndex { $0.id == selectedID }
         var removed: Set<UUID> = []
         var firstError: Error?
         for id in trashed {
@@ -398,6 +453,7 @@ final class NotesStore {
             organization.setStatus(.active, for: id)
             organization.placements.removeValue(forKey: id)
             organization.tags.removeValue(forKey: id)
+            organization.dailyNotes?.removeValue(forKey: id)
             removed.insert(id)
         }
         if !removed.isEmpty {
@@ -425,9 +481,8 @@ final class NotesStore {
 
     private func repairSelection(at index: Int? = nil, sort: NoteListSort? = nil) {
         resetUnusedTagScope()
-        let visible = visibleNotes
-        guard let selectedID, !visible.contains(where: { $0.id == selectedID }) else { return }
-        let remaining = sort?.sorted(visible) ?? visible
+        let remaining = visibleNotes(sortedBy: sort)
+        guard let selectedID, !remaining.contains(where: { $0.id == selectedID }) else { return }
         headingRequest = nil
         findRequest = nil
         self.selectedID = remaining.isEmpty ? nil : remaining[min(index ?? 0, remaining.count - 1)].id
@@ -506,7 +561,9 @@ final class NotesStore {
               folder == nil || organization.folders.contains(where: { $0.id == folder }),
               folderID(for: id) != folder else { return false }
         organization.placements[id] = folder
-        if selectedID == id, !includes(id) { scope = folder.map(NoteScope.folder) ?? .unfiled }
+        if selectedID == id, !includes(id) {
+            scope = folder.map(NoteScope.folder) ?? (dailyNoteDay(for: id) == nil ? .unfiled : .daily)
+        }
         saveOrganization()
         return true
     }
@@ -526,7 +583,8 @@ final class NotesStore {
     private func includes(_ id: UUID) -> Bool {
         switch (scope, status(for: id)) {
         case (.all, .active), (.archive, .archived), (.trash, .trashed): true
-        case (.unfiled, .active): folderID(for: id) == nil
+        case (.daily, .active): dailyNoteDay(for: id) != nil
+        case (.unfiled, .active): folderID(for: id) == nil && dailyNoteDay(for: id) == nil
         case (.folder(let folder), .active): folderID(for: id) == folder
         case (.tag(let tag), .active): tags(for: id).contains(where: tag.includes)
         default: false

@@ -221,6 +221,7 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
         for (title, symbol, action) in [
             ("Open FocusWrite", "app-window", #selector(showEditor)),
             ("New Mini Note", "square-pen", #selector(newMiniNote)),
+            ("Today’s Note", "calendar-plus", #selector(openTodaysMiniNote)),
             ("Settings…", "settings", #selector(showSettings)),
             ("Quit FocusWrite", "power", #selector(quit))
         ] {
@@ -245,6 +246,16 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     @objc func newMiniNote() {
         showMiniEditor(for: store.createNote(selecting: false))
+    }
+
+    func showTodaysNote() {
+        store.openDailyNote()
+        showEditor()
+    }
+
+    @objc private func openTodaysMiniNote() {
+        if let id = store.openDailyNote(selecting: false) { showMiniEditor(for: id) }
+        else { showEditor() }
     }
 
     @objc private func showSettings() {
