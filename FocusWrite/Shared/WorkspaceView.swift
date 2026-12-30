@@ -397,7 +397,7 @@ struct WorkspaceView: View {
     }
 
     private var newNoteButton: some View {
-        toolButton("New Note", icon: "plus", palette: browserPalette) {
+        toolButton("New Note", icon: "notebook-pen", palette: browserPalette) {
             store.createNote()
             browserSheet = nil
         }
@@ -858,7 +858,7 @@ struct WorkspaceView: View {
                         .font(.headline)
                         .foregroundStyle(palette.secondary)
                 }
-                Button(action: store.createNote) { Lucide.label("New Note", "plus") }
+                Button(action: store.createNote) { Lucide.label("New Note", "notebook-pen") }
             }
         }
     }

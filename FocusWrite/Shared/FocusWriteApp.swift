@@ -22,7 +22,7 @@ struct FocusWriteApp: App {
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button(action: desktop.store.createNote) { Lucide.label("New Note", "plus") }
+                Button(action: desktop.store.createNote) { Lucide.label("New Note", "notebook-pen") }
                     .keyboardShortcut(DesktopCommandShortcut.newNote.shortcut)
                 Button(action: desktop.newMiniNote) { Lucide.label("New Mini Note", "app-window") }
             }
