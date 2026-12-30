@@ -1,12 +1,15 @@
 import SwiftUI
 
-struct NoteBrowserSections: View {
+private let branchAnimation = Animation.easeInOut(duration: 0.22)
+private let sidebarRowSpacing: CGFloat = 1
+
+struct NoteBrowserSections<Settings: View>: View {
     let store: NotesStore
     let palette: EditorPalette
     let browse: (NoteScope) -> Void
     let selectNewFolder: (UUID) -> Void
+    @ViewBuilder let settings: () -> Settings
 
-    @State private var showsTags = true
     @State private var folderEditor: FolderEditorRequest?
     @State private var folderToRemove: NoteFolder?
 
@@ -16,14 +19,56 @@ struct NoteBrowserSections: View {
         var parent: NoteFolder?
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            scopeButton("All Notes", icon: "tray", scope: .all)
-            scopeButton("Unfiled", icon: "tray.and.arrow.down", scope: .unfiled)
+    private var librarySections: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(spacing: sidebarRowSpacing) {
+                scopeButton("All Notes", icon: "notebook-text", scope: .all)
+                scopeButton("Archive", icon: "archive", scope: .archive)
+                scopeButton("Trash", icon: "trash", scope: .trash)
+            }
+
+            sectionRule
+            folderSection
+
+            let branches = store.tagTree
+            if !branches.isEmpty {
+                sectionRule
+                VStack(alignment: .leading, spacing: sidebarRowSpacing) {
+                    sectionHeading("Tags")
+                    ForEach(branches) { branch in
+                        TagBranchRow(branch: branch, store: store, palette: palette, browse: browse)
+                    }
+                }
+            }
+        }
+    }
+
+    private var folderSection: some View {
+        VStack(alignment: .leading, spacing: sidebarRowSpacing) {
+            HStack(spacing: 4) {
+                sectionHeading("Folders")
+                Spacer()
+                Button { folderEditor = FolderEditorRequest() } label: {
+                    Lucide.image("folder-plus")
+                        .foregroundStyle(palette.accent)
+                        #if os(macOS)
+                        .frame(width: 30, height: 28)
+                        #else
+                        .frame(width: 44, height: 44)
+                        #endif
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(SurfaceButtonStyle(palette: palette))
+                .disabled(store.organizationLoadError != nil)
+                .help("New Folder")
+                .accessibilityLabel("New Folder")
+            }
+            scopeButton("Unfiled", icon: "inbox", scope: .unfiled,
+                        leadingInset: FolderBranchRow.disclosureWidth + FolderBranchRow.labelInset)
 
             let folders = Dictionary(grouping: store.folders, by: \.parentID)
             ForEach(folders[nil, default: []]) { folder in
-                FolderBranchRow(folder: folder, folders: folders, selection: store.scope, palette: palette, browse: browse) { folder in
+                FolderBranchRow(folder: folder, folders: folders, store: store, palette: palette, browse: browse) { folder in
                     folderEditor = FolderEditorRequest(parent: folder)
                 } rename: { folder in
                     folderEditor = FolderEditorRequest(folder: folder)
@@ -31,34 +76,35 @@ struct NoteBrowserSections: View {
                     folderToRemove = folder
                 }
             }
-            Button { folderEditor = FolderEditorRequest() } label: {
-                Label("New Folder", systemImage: "folder.badge.plus")
-                    .font(.subheadline)
-                    .foregroundStyle(palette.accent)
-                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                    .padding(.horizontal, 8)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(SurfaceButtonStyle(palette: palette))
-            .disabled(store.organizationLoadError != nil)
-
-            let branches = store.tagTree
-            if !branches.isEmpty {
-                Rectangle().fill(palette.rule).frame(height: 1)
-                    .padding(.vertical, 6)
-                disclosure("Tags", isExpanded: $showsTags)
-                if showsTags {
-                    ForEach(branches) { branch in
-                        TagBranchRow(branch: branch, selection: store.scope, palette: palette, browse: browse)
-                    }
-                }
-            }
-
-            Rectangle().fill(palette.rule).frame(height: 1)
-                .padding(.vertical, 6)
-            scopeButton("Archive", icon: "archivebox", scope: .archive)
-            scopeButton("Trash", icon: "trash", scope: .trash)
         }
+    }
+
+    private var sectionRule: some View {
+        Rectangle().fill(palette.rule).frame(height: 1)
+    }
+
+    private func sectionHeading(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(palette.secondary.opacity(0.82))
+            .padding(.horizontal, 8)
+            .frame(minHeight: 24)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                librarySections
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            sectionRule
+            settings()
+                .padding(8)
+        }
+        .background(palette.sidebar)
         .sheet(item: $folderEditor) { request in
             FolderNameEditor(folder: request.folder, parent: request.parent, palette: palette) { name in
                 if let folder = request.folder {
@@ -84,7 +130,7 @@ struct NoteBrowserSections: View {
         }
     }
 
-    private func scopeButton(_ title: String, icon: String, scope: NoteScope) -> some View {
+    private func scopeButton(_ title: String, icon: String, scope: NoteScope, leadingInset: CGFloat = 8) -> some View {
         let selected = store.scope == scope
         return Button {
             browse(scope)
@@ -92,75 +138,56 @@ struct NoteBrowserSections: View {
             Label {
                 Text(title).lineLimit(1)
             } icon: {
-                Image(systemName: icon)
+                Lucide.image(icon)
                     .foregroundStyle(selected ? palette.accent : palette.secondary)
             }
             .font(.subheadline)
             .fontWeight(selected ? .semibold : .regular)
             .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-            .padding(.horizontal, 8)
+            .padding(.leading, leadingInset)
+            .padding(.trailing, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: selected))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .help(title)
     }
-
-    private func disclosure(_ title: String, isExpanded: Binding<Bool>) -> some View {
-        Button {
-            isExpanded.wrappedValue.toggle()
-        } label: {
-            Label(title, systemImage: isExpanded.wrappedValue ? "chevron.down" : "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(palette.secondary)
-                .padding(.horizontal, 8)
-                .frame(minHeight: 28)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(isExpanded.wrappedValue ? "Expanded" : "Collapsed")
-    }
 }
 
 private struct FolderBranchRow: View {
+    static let disclosureWidth: CGFloat = 19
+    static let labelInset: CGFloat = 3
+    private static let childIndent: CGFloat = 10
+
     let folder: NoteFolder
     let folders: [UUID?: [NoteFolder]]
-    let selection: NoteScope
+    let store: NotesStore
     let palette: EditorPalette
+    var indentation: CGFloat = 0
     let browse: (NoteScope) -> Void
     let create: (NoteFolder) -> Void
     let rename: (NoteFolder) -> Void
     let remove: (NoteFolder) -> Void
     @State private var isExpanded = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var selected: Bool { selection == .folder(folder.id) }
+    private var selected: Bool { store.scope == .folder(folder.id) }
 
     var body: some View {
         let children = folders[folder.id, default: []]
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 0) {
-                if !children.isEmpty {
-                    Button { isExpanded.toggle() } label: {
-                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(palette.secondary)
-                            .frame(width: 19, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(SurfaceButtonStyle(palette: palette))
-                    .accessibilityLabel(isExpanded ? "Collapse \(folder.name)" : "Expand \(folder.name)")
-                }
-
+        VStack(alignment: .leading, spacing: sidebarRowSpacing) {
+            ZStack(alignment: .leading) {
                 Button { browse(.folder(folder.id)) } label: {
                     Label {
                         Text(folder.name).lineLimit(1)
                     } icon: {
-                        Image(systemName: "folder")
+                        Lucide.image("folder")
                             .foregroundStyle(selected ? palette.accent : palette.secondary)
                     }
                     .font(.subheadline.weight(selected ? .semibold : .regular))
                     .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-                    .padding(.horizontal, 8)
+                    .padding(.leading, indentation + Self.disclosureWidth + Self.labelInset)
+                    .padding(.trailing, 8)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: selected))
@@ -168,76 +195,105 @@ private struct FolderBranchRow: View {
                 .help(folder.name)
                 .contextMenu {
                     Group {
-                        Button("New Subfolder…", systemImage: "folder.badge.plus") {
-                            isExpanded = true
+                        Button {
+                            withAnimation(reduceMotion ? nil : branchAnimation) { isExpanded = true }
                             create(folder)
+                        } label: {
+                            Lucide.label("New Subfolder…", "folder-plus")
                         }
-                        Button("Rename Folder…", systemImage: "pencil") { rename(folder) }
-                        Button("Remove Folder…", systemImage: "trash", role: .destructive) { remove(folder) }
+                        Button { rename(folder) } label: { Lucide.label("Rename Folder…", "pencil") }
+                        Button(role: .destructive) { remove(folder) } label: { Lucide.label("Remove Folder…", "trash") }
                     }
                     .labelStyle(.titleAndIcon)
                 }
-            }
-            if isExpanded {
-                ForEach(children) { child in
-                    FolderBranchRow(folder: child, folders: folders, selection: selection, palette: palette,
-                                    browse: browse, create: create, rename: rename, remove: remove)
+
+                if !children.isEmpty {
+                    Button {
+                        withAnimation(reduceMotion ? nil : branchAnimation) { isExpanded.toggle() }
+                    } label: {
+                        Lucide.image("chevron-right", size: 12)
+                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                            .foregroundStyle(palette.secondary)
+                            .frame(width: Self.disclosureWidth, height: 28, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SurfaceButtonStyle(palette: palette))
+                    .accessibilityLabel(isExpanded ? "Collapse \(folder.name)" : "Expand \(folder.name)")
+                    .padding(.leading, indentation)
                 }
-                .padding(.leading, 14)
+            }
+            if isExpanded && !children.isEmpty {
+                VStack(alignment: .leading, spacing: sidebarRowSpacing) {
+                    ForEach(children) { child in
+                        FolderBranchRow(folder: child, folders: folders, store: store, palette: palette,
+                                        indentation: indentation + Self.childIndent,
+                                        browse: browse, create: create, rename: rename, remove: remove)
+                    }
+                }
+                .transition(.opacity)
             }
         }
     }
 }
 
 private struct TagBranchRow: View {
+    private static let disclosureWidth: CGFloat = 20
+    private static let labelInset: CGFloat = 5
+    private static let childIndent: CGFloat = 14
+
     let branch: NoteTagBranch
-    let selection: NoteScope
+    let store: NotesStore
     let palette: EditorPalette
+    var indentation: CGFloat = 0
     let browse: (NoteScope) -> Void
     @State private var isExpanded = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var selected: Bool { selection == .tag(branch.tag) }
+    private var selected: Bool { store.scope == .tag(branch.tag) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 0) {
-                if branch.children.isEmpty {
-                    Spacer().frame(width: 20)
-                } else {
-                    Button {
-                        isExpanded.toggle()
-                    } label: {
-                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(palette.secondary)
-                            .frame(width: 20, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(SurfaceButtonStyle(palette: palette))
-                    .accessibilityLabel(isExpanded ? "Collapse \(branch.tag.label)" : "Expand \(branch.tag.label)")
-                }
-
+        VStack(alignment: .leading, spacing: sidebarRowSpacing) {
+            ZStack(alignment: .leading) {
                 Button {
                     browse(.tag(branch.tag))
                 } label: {
-                    Text("#" + branch.tag.name)
+                    Lucide.label(branch.tag.name, Lucide.defaultTagIcon)
                         .font(.subheadline.weight(selected ? .semibold : .regular))
                         .foregroundStyle(selected ? palette.accent : palette.ink)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                        .padding(.horizontal, 5)
+                        .padding(.leading, indentation + Self.disclosureWidth + Self.labelInset)
+                        .padding(.trailing, Self.labelInset)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: selected))
                 .accessibilityLabel(branch.tag.label)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .help(branch.tag.label)
-            }
-            if isExpanded {
-                ForEach(branch.children) { child in
-                    TagBranchRow(branch: child, selection: selection, palette: palette, browse: browse)
+
+                if !branch.children.isEmpty {
+                    Button {
+                        withAnimation(reduceMotion ? nil : branchAnimation) { isExpanded.toggle() }
+                    } label: {
+                        Lucide.image("chevron-right", size: 12)
+                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                            .foregroundStyle(palette.secondary)
+                            .frame(width: Self.disclosureWidth, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SurfaceButtonStyle(palette: palette))
+                    .accessibilityLabel(isExpanded ? "Collapse \(branch.tag.label)" : "Expand \(branch.tag.label)")
+                    .padding(.leading, indentation)
                 }
-                .padding(.leading, 14)
+            }
+            if isExpanded && !branch.children.isEmpty {
+                VStack(alignment: .leading, spacing: sidebarRowSpacing) {
+                    ForEach(branch.children) { child in
+                        TagBranchRow(branch: child, store: store, palette: palette, indentation: indentation + Self.childIndent,
+                                     browse: browse)
+                    }
+                }
+                .transition(.opacity)
             }
         }
     }
@@ -260,7 +316,7 @@ struct FolderNameEditor: View {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             if let parent {
-                Label(parent.name, systemImage: "folder")
+                Lucide.label(parent.name, "folder")
                     .font(.subheadline)
                     .foregroundStyle(palette.secondary)
             }

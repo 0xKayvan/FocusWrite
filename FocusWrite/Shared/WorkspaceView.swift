@@ -236,20 +236,11 @@ struct WorkspaceView: View {
     }
 
     private func libraryContent(browse: @escaping (NoteScope) -> Void) -> some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                NoteBrowserSections(store: store, palette: palette, browse: browse) { id in
-                    self.browse(.folder(id))
-                }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Rectangle().fill(palette.rule).frame(height: dividerWidth)
+        NoteBrowserSections(store: store, palette: palette, browse: browse, selectNewFolder: { id in
+            self.browse(.folder(id))
+        }) {
             settingsButton
-                .padding(8)
         }
-        .background(palette.sidebar)
     }
 
     private func headerRule(_ palette: EditorPalette) -> some View {
@@ -971,24 +962,11 @@ struct SurfaceButtonStyle: ButtonStyle {
     var isActive = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Surface(configuration: configuration, palette: palette, isActive: isActive)
-    }
-
-    private struct Surface: View {
-        let configuration: Configuration
-        let palette: EditorPalette
-        let isActive: Bool
-        @State private var isHovered = false
-
-        var body: some View {
-            configuration.label
-                .background {
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(isActive || configuration.isPressed ? palette.selected :
-                            isHovered ? palette.hover : .clear)
-                }
-                .onHover { isHovered = $0 }
-        }
+        configuration.label
+            .background {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(isActive || configuration.isPressed ? palette.selected : .clear)
+            }
     }
 }
 
