@@ -167,19 +167,7 @@ struct WorkspaceView: View {
             let notesSpace = showsNotes ? notesWidth + dividerWidth : 0
             let editorWidth = geometry.size.width - librarySpace - notesSpace
             let usesInlineContents = layout != .sheet && editorWidth >= 580
-            HStack(spacing: 0) {
-                if layout == .columns {
-                    sidebar(width: libraryEnabled ? widths.library : preferences.librarySidebarWidth, isVisible: showsLibrary) {
-                        libraryPane(browse: browse)
-                    }
-                }
-                if layout != .sheet {
-                    sidebar(width: notesEnabled ? notesWidth : preferences.noteListSidebarWidth + notesHeaderExtra,
-                            isVisible: showsNotes) {
-                        noteListPane(layout: layout, showsLibrary: showsLibrary)
-                    }
-                }
-
+            ZStack(alignment: .leading) {
                 VStack(spacing: 0) {
                     toolbar(layout: layout, showsNotes: showsNotes, usesInlineContents: usesInlineContents)
                     if let id = store.selectedID, store.status(for: id) == .active {
@@ -193,7 +181,28 @@ struct WorkspaceView: View {
                     statusBar
                 }
                 .background(palette.paper)
+                // Lay out the text at its final width while the sidebars slide.
+                .frame(width: editorWidth)
+                .transaction { $0.animation = nil }
+                .frame(maxWidth: .infinity)
+                .offset(x: (librarySpace + notesSpace) / 2)
+
+                HStack(spacing: 0) {
+                    if layout == .columns {
+                        sidebar(width: libraryEnabled ? widths.library : preferences.librarySidebarWidth, isVisible: showsLibrary) {
+                            libraryPane(browse: browse)
+                        }
+                    }
+                    if layout != .sheet {
+                        sidebar(width: notesEnabled ? notesWidth : preferences.noteListSidebarWidth + notesHeaderExtra,
+                                isVisible: showsNotes) {
+                            noteListPane(layout: layout, showsLibrary: showsLibrary)
+                        }
+                    }
+                }
             }
+            .frame(width: geometry.size.width, alignment: .leading)
+            .clipped()
             .overlay(alignment: .leading) {
                 ZStack(alignment: .leading) {
                     // Keep the handle mounted until a drag finishes so reversing can reopen the sidebar.
