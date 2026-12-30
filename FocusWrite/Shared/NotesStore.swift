@@ -238,6 +238,11 @@ final class NotesStore {
         organization.dailyNotes?[id]
     }
 
+    /// Days taken by active or archived notes other than `id`.
+    func dailyNoteDays(excluding id: UUID) -> Set<DailyNoteDay> {
+        Set(notes.lazy.filter { $0.id != id && self.status(for: $0.id).deletedAt == nil }.compactMap { self.dailyNoteDay(for: $0.id) })
+    }
+
     func dailyNoteID(for day: DailyNoteDay) -> UUID? {
         let ids = notes.lazy.map(\.id).filter { self.dailyNoteDay(for: $0) == day }
         return ids.first { self.status(for: $0) == .active } ?? ids.first { self.status(for: $0) == .archived }
