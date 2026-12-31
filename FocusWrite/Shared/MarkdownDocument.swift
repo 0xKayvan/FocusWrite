@@ -494,8 +494,7 @@ struct MarkdownDocument {
             if element.isNestedListContinuation {
                 return ReturnEdit(range: selection, replacement: "\n" + quoteText + text.substring(with: syntax))
             }
-            if let item = Self.match(Self.list, in: source, range: body),
-               quoteRange != nil || item.range(at: 1).length > 0 {
+            if let item = Self.match(Self.list, in: source, range: body) {
                 let content = Self.trailing(item.range, in: body)
                 if selection.length == 0, text.substring(with: content).trimmingCharacters(in: .whitespaces).isEmpty {
                     return ReturnEdit(range: Self.trailing(item.range(at: 1), in: body), replacement: "")
