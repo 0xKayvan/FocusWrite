@@ -24,10 +24,10 @@ struct NoteBrowserSections<Settings: View>: View {
     private func librarySections(revealTag: @escaping (NoteTag) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(spacing: sidebarRowSpacing) {
-                scopeButton("All Notes", icon: "notebook-text", scope: .all)
-                scopeButton("Daily Notes", icon: "calendar-days", scope: .daily)
-                scopeButton("Archive", icon: "archive", scope: .archive)
-                scopeButton("Trash", icon: "trash", scope: .trash)
+                scopeButton("All Notes", icon: "notebook-text", color: .blue, scope: .all)
+                scopeButton("Daily Notes", icon: "calendar-days", color: .orange, scope: .daily)
+                scopeButton("Archive", icon: "archive", color: .purple, scope: .archive)
+                scopeButton("Trash", icon: "trash", color: .red, scope: .trash)
             }
 
             sectionRule
@@ -68,8 +68,7 @@ struct NoteBrowserSections<Settings: View>: View {
                 .help("New Folder")
                 .accessibilityLabel("New Folder")
             }
-            scopeButton("Unfiled", icon: "inbox", scope: .unfiled,
-                        leadingInset: FolderBranchRow.disclosureWidth + FolderBranchRow.labelInset)
+            scopeButton("Unfiled", icon: "inbox", scope: .unfiled)
                 .modifier(FolderNoteDrop(store: store, folderID: nil, palette: palette))
 
             let folders = Dictionary(grouping: store.folders, by: \.parentID)
@@ -145,7 +144,7 @@ struct NoteBrowserSections<Settings: View>: View {
         }
     }
 
-    private func scopeButton(_ title: String, icon: String, scope: NoteScope, leadingInset: CGFloat = 8) -> some View {
+    private func scopeButton(_ title: String, icon: String, color: SidebarIconColor? = nil, scope: NoteScope) -> some View {
         let selected = store.scope == scope
         return Button {
             browse(scope)
@@ -154,13 +153,13 @@ struct NoteBrowserSections<Settings: View>: View {
                 Text(title).lineLimit(1)
             } icon: {
                 Lucide.image(icon)
-                    .foregroundStyle(selected ? palette.accent : palette.secondary)
+                    .foregroundStyle(color.map { Color(palette.iconColor($0)) }
+                                     ?? (selected ? palette.accent : palette.secondary))
             }
             .font(.subheadline)
             .fontWeight(selected ? .semibold : .regular)
             .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-            .padding(.leading, leadingInset)
-            .padding(.trailing, 8)
+            .padding(.horizontal, SidebarBranch.rowInset)
             .contentShape(Rectangle())
         }
         .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: selected))
@@ -196,11 +195,62 @@ private struct FolderNoteDrop: ViewModifier {
     }
 }
 
-private struct FolderBranchRow: View {
-    static let disclosureWidth: CGFloat = 19
-    static let labelInset: CGFloat = 3
-    private static let childIndent: CGFloat = 10
+private enum SidebarBranch {
+    static let rowInset: CGFloat = 8
+    static let childIndent: CGFloat = 14
+    static let disclosureWidth: CGFloat = 28
+}
 
+private struct DisclosureButton: View {
+    let name: String
+    let palette: EditorPalette
+    @Binding var isExpanded: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : branchAnimation) { isExpanded.toggle() }
+        } label: {
+            Lucide.image("chevron-right", size: 12)
+                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                .foregroundStyle(palette.secondary)
+                .frame(width: SidebarBranch.disclosureWidth, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SurfaceButtonStyle(palette: palette))
+        .accessibilityLabel(isExpanded ? "Collapse \(name)" : "Expand \(name)")
+    }
+}
+
+private struct IconColorMenu: View {
+    let icon: String
+    let selected: SidebarIconColor?
+    let palette: EditorPalette
+    let choose: (SidebarIconColor?) -> Void
+
+    var body: some View {
+        Menu {
+            Picker("Icon Color", selection: Binding(get: { selected }, set: { choose($0) })) {
+                Lucide.label("Default", icon).tag(SidebarIconColor?.none)
+                ForEach(SidebarIconColor.allCases) { color in
+                    Label {
+                        Text(color.title)
+                    } icon: {
+                        Lucide.image(icon, tint: palette.iconColor(color).cgColor)
+                    }
+                    .tag(Optional(color))
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Lucide.label("Icon Color", "palette")
+        }
+        .labelStyle(.titleAndIcon)
+    }
+}
+
+private struct FolderBranchRow: View {
     let folder: NoteFolder
     let folders: [UUID?: [NoteFolder]]
     let store: NotesStore
@@ -218,18 +268,19 @@ private struct FolderBranchRow: View {
     var body: some View {
         let children = folders[folder.id, default: []]
         VStack(alignment: .leading, spacing: sidebarRowSpacing) {
-            ZStack(alignment: .leading) {
+            ZStack(alignment: .trailing) {
                 Button { browse(.folder(folder.id)) } label: {
                     Label {
                         Text(folder.name).lineLimit(1)
                     } icon: {
                         Lucide.image(selected ? "folder-open" : "folder")
-                            .foregroundStyle(selected ? palette.accent : palette.secondary)
+                            .foregroundStyle(folder.iconColor.map { Color(palette.iconColor($0)) }
+                                             ?? (selected ? palette.accent : palette.secondary))
                     }
                     .font(.subheadline.weight(selected ? .semibold : .regular))
                     .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-                    .padding(.leading, indentation + Self.disclosureWidth + Self.labelInset)
-                    .padding(.trailing, 8)
+                    .padding(.leading, indentation + SidebarBranch.rowInset)
+                    .padding(.trailing, children.isEmpty ? SidebarBranch.rowInset : SidebarBranch.disclosureWidth)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: selected))
@@ -244,24 +295,17 @@ private struct FolderBranchRow: View {
                             Lucide.label("New Subfolder…", "folder-plus")
                         }
                         Button { rename(folder) } label: { Lucide.label("Rename Folder…", "pencil") }
+                        IconColorMenu(icon: "folder", selected: folder.iconColor, palette: palette) { color in
+                            store.setIconColor(color, forFolder: folder.id)
+                        }
+                        .disabled(store.organizationLoadError != nil)
                         Button(role: .destructive) { remove(folder) } label: { Lucide.label("Remove Folder…", "trash") }
                     }
                     .labelStyle(.titleAndIcon)
                 }
 
                 if !children.isEmpty {
-                    Button {
-                        withAnimation(reduceMotion ? nil : branchAnimation) { isExpanded.toggle() }
-                    } label: {
-                        Lucide.image("chevron-right", size: 12)
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                            .foregroundStyle(palette.secondary)
-                            .frame(width: Self.disclosureWidth, height: 28, alignment: .trailing)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(SurfaceButtonStyle(palette: palette))
-                    .accessibilityLabel(isExpanded ? "Collapse \(folder.name)" : "Expand \(folder.name)")
-                    .padding(.leading, indentation)
+                    DisclosureButton(name: folder.name, palette: palette, isExpanded: $isExpanded)
                 }
             }
             .modifier(FolderNoteDrop(store: store, folderID: folder.id, palette: palette))
@@ -269,7 +313,7 @@ private struct FolderBranchRow: View {
                 VStack(alignment: .leading, spacing: sidebarRowSpacing) {
                     ForEach(children) { child in
                         FolderBranchRow(folder: child, folders: folders, store: store, palette: palette,
-                                        indentation: indentation + Self.childIndent,
+                                        indentation: indentation + SidebarBranch.childIndent,
                                         browse: browse, create: create, rename: rename, remove: remove)
                     }
                 }
@@ -280,10 +324,6 @@ private struct FolderBranchRow: View {
 }
 
 private struct TagBranchRow: View {
-    private static let disclosureWidth: CGFloat = 20
-    private static let labelInset: CGFloat = 5
-    private static let childIndent: CGFloat = 14
-
     let branch: NoteTagBranch
     let store: NotesStore
     let palette: EditorPalette
@@ -295,51 +335,52 @@ private struct TagBranchRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var selected: Bool { store.scope == .tag(branch.tag) }
+    private var iconColor: SidebarIconColor? { store.iconColor(for: branch.tag) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: sidebarRowSpacing) {
-            ZStack(alignment: .leading) {
+            ZStack(alignment: .trailing) {
                 Button {
                     browse(.tag(branch.tag))
                 } label: {
-                    Lucide.label(branch.tag.name, store.tagIcon(for: branch.tag))
-                        .font(.subheadline.weight(selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? palette.accent : palette.ink)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                        .padding(.leading, indentation + Self.disclosureWidth + Self.labelInset)
-                        .padding(.trailing, Self.labelInset)
-                        .contentShape(Rectangle())
+                    Label {
+                        Text(branch.tag.name)
+                    } icon: {
+                        Lucide.image(store.tagIcon(for: branch.tag))
+                            .foregroundStyle(iconColor.map { Color(palette.iconColor($0)) }
+                                             ?? (selected ? palette.accent : palette.ink))
+                    }
+                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? palette.accent : palette.ink)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                    .padding(.leading, indentation + SidebarBranch.rowInset)
+                    .padding(.trailing, branch.children.isEmpty ? SidebarBranch.rowInset : SidebarBranch.disclosureWidth)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: selected))
                 .accessibilityLabel(branch.tag.label)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .help(branch.tag.label)
                 .contextMenu {
-                    Button { editIcon(branch.tag) } label: { Lucide.label("Change Tag Icon…", "shapes") }
-                        .disabled(store.organizationLoadError != nil)
+                    Group {
+                        Button { editIcon(branch.tag) } label: { Lucide.label("Change Tag Icon…", "shapes") }
+                        IconColorMenu(icon: store.tagIcon(for: branch.tag), selected: iconColor, palette: palette) { color in
+                            store.setIconColor(color, for: branch.tag)
+                        }
+                    }
+                    .disabled(store.organizationLoadError != nil)
                 }
 
                 if !branch.children.isEmpty {
-                    Button {
-                        withAnimation(reduceMotion ? nil : branchAnimation) { isExpanded.toggle() }
-                    } label: {
-                        Lucide.image("chevron-right", size: 12)
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                            .foregroundStyle(palette.secondary)
-                            .frame(width: Self.disclosureWidth, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(SurfaceButtonStyle(palette: palette))
-                    .accessibilityLabel(isExpanded ? "Collapse \(branch.tag.label)" : "Expand \(branch.tag.label)")
-                    .padding(.leading, indentation)
+                    DisclosureButton(name: branch.tag.label, palette: palette, isExpanded: $isExpanded)
                 }
             }
             .id(branch.tag)
             if isExpanded && !branch.children.isEmpty {
                 VStack(alignment: .leading, spacing: sidebarRowSpacing) {
                     ForEach(branch.children) { child in
-                        TagBranchRow(branch: child, store: store, palette: palette, indentation: indentation + Self.childIndent,
+                        TagBranchRow(branch: child, store: store, palette: palette, indentation: indentation + SidebarBranch.childIndent,
                                      browse: browse, reveal: reveal, editIcon: editIcon)
                     }
                 }

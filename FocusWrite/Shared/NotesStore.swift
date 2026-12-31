@@ -534,6 +534,25 @@ final class NotesStore {
         saveOrganization()
     }
 
+    func iconColor(for tag: NoteTag) -> SidebarIconColor? {
+        organization.tagColors?[tag.id].flatMap(SidebarIconColor.init(rawValue:))
+    }
+
+    func setIconColor(_ color: SidebarIconColor?, for tag: NoteTag) {
+        guard organizationLoadError == nil, organization.tagColors?[tag.id] != color?.rawValue else { return }
+        var colors = organization.tagColors ?? [:]
+        colors[tag.id] = color?.rawValue
+        organization.tagColors = colors.isEmpty ? nil : colors
+        saveOrganization()
+    }
+
+    func setIconColor(_ color: SidebarIconColor?, forFolder id: UUID) {
+        guard organizationLoadError == nil, let index = organization.folders.firstIndex(where: { $0.id == id }),
+              organization.folders[index].color != color?.rawValue else { return }
+        organization.folders[index].color = color?.rawValue
+        saveOrganization()
+    }
+
     func createFolder(named name: String, in parentID: UUID? = nil) throws -> UUID {
         if let parentID, !organization.folders.contains(where: { $0.id == parentID }) {
             throw NoteOrganizationError.missingParent
@@ -588,6 +607,7 @@ final class NotesStore {
         var seen = Set<NoteTag>()
         let unique = tags.filter { seen.insert($0).inserted }
         guard unique.map(\.path) != self.tags(for: id).map(\.path) else { return }
+        organization.assignColors(toNewTagsIn: unique)
         organization.tags[id] = unique.isEmpty ? nil : unique
         resetUnusedTagScope()
         if selectedID == id, !includes(id) { scope = .all }

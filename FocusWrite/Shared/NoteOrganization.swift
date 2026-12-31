@@ -15,6 +15,19 @@ struct NoteFolder: Codable, Identifiable {
     let id: UUID
     var name: String
     var parentID: UUID? = nil
+    var color: String? = nil
+
+    var iconColor: SidebarIconColor? { color.flatMap(SidebarIconColor.init(rawValue:)) }
+}
+
+enum SidebarIconColor: String, CaseIterable, Identifiable {
+    case red, orange, yellow, green, teal, blue, purple, pink
+
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+
+    /// New tags take colors in this order, which keeps similar hues apart.
+    static let assignmentOrder: [Self] = [.blue, .orange, .green, .purple, .pink, .teal, .yellow, .red]
 }
 
 struct NoteTag: Hashable, Codable, Identifiable {
@@ -46,6 +59,12 @@ struct NoteTag: Hashable, Codable, Identifiable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         try container.encode(path)
+    }
+
+    /// This tag and the tags it's nested in, outermost first.
+    var lineage: [NoteTag] {
+        let parts = path.split(separator: "/")
+        return parts.indices.compactMap { NoteTag(parts[...$0].joined(separator: "/")) }
     }
 
     func includes(_ tag: NoteTag) -> Bool {
@@ -98,7 +117,19 @@ struct NoteOrganization: Codable {
     var tags: [UUID: [NoteTag]] = [:]
     var statuses: [UUID: NoteStatus]?
     var tagIcons: [String: String]?
+    var tagColors: [String: String]?
     var dailyNotes: [UUID: DailyNoteDay]?
+
+    /// Gives each tag that no note uses yet the least used color. Tags already in use keep theirs, including the default.
+    mutating func assignColors(toNewTagsIn added: [NoteTag]) {
+        var known = Set(tags.values.joined().flatMap(\.lineage))
+        var colors = tagColors ?? [:]
+        for tag in added.flatMap(\.lineage) where known.insert(tag).inserted && colors[tag.id] == nil {
+            let uses = Dictionary(grouping: colors.values, by: \.self).mapValues(\.count)
+            colors[tag.id] = SidebarIconColor.assignmentOrder.min { uses[$0.rawValue, default: 0] < uses[$1.rawValue, default: 0] }?.rawValue
+        }
+        tagColors = colors.isEmpty ? nil : colors
+    }
 
     mutating func setStatus(_ status: NoteStatus, for id: UUID) {
         if status == .active {

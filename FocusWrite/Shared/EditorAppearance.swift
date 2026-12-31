@@ -138,6 +138,19 @@ struct EditorPalette {
         color(\.dimmed, opacity: dimmed ? Self.paragraphFocusOpacity * 0.85 : 1)
     }
 
+    func iconColor(_ color: SidebarIconColor) -> EditorColor {
+        switch color {
+        case .red: syntaxColor(light: 0xC23B3B, dark: 0xF28B87)
+        case .orange: syntaxColor(light: 0xB85A13, dark: 0xF2A766)
+        case .yellow: syntaxColor(light: 0x8F6B00, dark: 0xE8C95A)
+        case .green: syntaxColor(light: 0x2F7D43, dark: 0x8FD19A)
+        case .teal: syntaxColor(light: 0x12777C, dark: 0x74CFD0)
+        case .blue: syntaxColor(light: 0x2C66C4, dark: 0x86B4FA)
+        case .purple: syntaxColor(light: 0x7A47B8, dark: 0xC5A2F5)
+        case .pink: syntaxColor(light: 0xB83A7C, dark: 0xF29AC6)
+        }
+    }
+
     func calloutColor(_ callout: MarkdownDocument.Callout) -> EditorColor {
         switch callout {
         case .note: syntaxColor(light: 0x295E93, dark: 0x91BEED)
