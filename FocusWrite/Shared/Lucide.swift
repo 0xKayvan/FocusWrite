@@ -10,6 +10,15 @@ import UIKit
 enum Lucide {
     static let defaultTagIcon = "hash"
 
+    // Stroke widths are in units of the 24-unit icon grid.
+    private static let fontStroke: CGFloat = 2
+    private static let minimumStroke: CGFloat = 1
+
+    /// Keeps lines 1 point wide at every icon size, except in large icons, where they would look too faint.
+    private static func stroke(forSide side: CGFloat) -> CGFloat {
+        min(fontStroke, max(minimumStroke, 24 / side))
+    }
+
     // The font and canonical icon names come from lucide-static 1.96.0.
     private static let codepoints: [String: UInt16] = {
         guard let url = resource("lucide-codepoints", extension: "json"),
@@ -65,12 +74,28 @@ enum Lucide {
     }
     #endif
 
-    static func draw(_ name: String, in rect: CGRect, context: CGContext, color: CGColor) {
-        guard let font, var character = codepoints[name] else { return }
+    // NSCache is safe to share across threads.
+    nonisolated(unsafe) private static let thinnedPaths = NSCache<NSString, CGPath>()
+
+    private static func path(for name: String, stroke: CGFloat) -> CGPath? {
+        let key = "\(name) \(stroke)" as NSString
+        if let path = thinnedPaths.object(forKey: key) { return path }
+        guard let font, var character = codepoints[name] else { return nil }
         var glyph: CGGlyph = 0
         guard CTFontGetGlyphsForCharacters(font, &character, &glyph, 1),
-              let path = CTFontCreatePathForGlyph(font, glyph, nil) else { return }
-        let scale = min(rect.width, rect.height) / 24
+              let path = CTFontCreatePathForGlyph(font, glyph, nil) else { return nil }
+        guard stroke < fontStroke else { return path }
+        // Trimming the filled outline evenly on both sides leaves the same icon with a thinner stroke.
+        let trim = path.copy(strokingWithWidth: fontStroke - stroke, lineCap: .round, lineJoin: .round, miterLimit: 1)
+        let thinned = path.subtracting(trim)
+        thinnedPaths.setObject(thinned, forKey: key)
+        return thinned
+    }
+
+    static func draw(_ name: String, in rect: CGRect, context: CGContext, color: CGColor) {
+        let side = min(rect.width, rect.height)
+        guard side > 0, let path = path(for: name, stroke: stroke(forSide: side)) else { return }
+        let scale = side / 24
         context.saveGState()
         context.translateBy(x: rect.midX - 12 * scale, y: rect.midY + 12 * scale)
         context.scaleBy(x: scale, y: -scale)
