@@ -777,6 +777,25 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         }
         return nativeIndex
     }
+
+    override func glyphIndex(
+        for point: NSPoint, in container: NSTextContainer,
+        fractionOfDistanceThroughGlyph fraction: UnsafeMutablePointer<CGFloat>?
+    ) -> Int {
+        let glyph = super.glyphIndex(for: point, in: container, fractionOfDistanceThroughGlyph: fraction)
+        guard let fraction, fraction.pointee > 0, !hiddenCharacters.isEmpty, let text = textStorage?.string as NSString?,
+              isValidGlyphIndex(glyph) else { return glyph }
+        let character = characterIndexForGlyph(at: glyph)
+        guard character < text.length, !hiddenCharacters.contains(character),
+              let scalar = UnicodeScalar(text.character(at: character)), CharacterSet.newlines.contains(scalar) else { return glyph }
+        var line = NSRange()
+        lineFragmentRect(forGlyphAt: glyph, effectiveRange: &line)
+        guard glyph < NSMaxRange(line) - 1 else { return glyph }
+        // Concealed syntax that starts the next line is laid out after this line break, so AppKit doesn't treat the
+        // break as the end of the line. Moving up or down would then put the caret after it, on the next line.
+        fraction.pointee = 0
+        return glyph
+    }
     #endif
 
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
