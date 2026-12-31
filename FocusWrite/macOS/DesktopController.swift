@@ -34,11 +34,12 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private let globalShortcuts = DesktopShortcuts()
     private let loginService = SMAppService.mainApp
     private var hasLaunched = false
+    private static let miniWindowSize = NSSize(width: 540, height: 380)
     private var shouldHideInitialWindow = false
     private var statusItem: NSStatusItem?
     private weak var editorWindow: NSWindow?
-    private var openEditorWindow: (() -> Void)?
-    private var openSettingsWindow: (() -> Void)?
+    @ObservationIgnored private var openEditorWindow: (() -> Void)?
+    @ObservationIgnored private var openSettingsWindow: (() -> Void)?
     private var miniWindows: [UUID: NSWindow] = [:]
 
     override convenience init() {
@@ -62,7 +63,7 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
     func applicationDidFinishLaunching(_ notification: Notification) {
         hasLaunched = true
         let launchEvent = NSAppleEventManager.shared().currentAppleEvent
-        shouldHideInitialWindow = launchEvent?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue ==
+        shouldHideInitialWindow = shouldHideInitialWindow || launchEvent?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue ==
             OSType(keyAELaunchedAsLogInItem)
         hideInitialWindowIfNeeded()
         updateDockIcon()
@@ -74,9 +75,15 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
         }
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if !hasLaunched { shouldHideInitialWindow = true }
+        for url in urls where url.isFileURL { openFile(url) }
+    }
+
     func applicationDidBecomeActive(_ notification: Notification) {
         loginStatus = loginService.status
         store.purgeExpiredTrash()
+        for case let document as TextFileDocument in NSDocumentController.shared.documents { document.reloadIfChanged() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -91,11 +98,15 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
         globalShortcuts.stop()
     }
 
-    func connectEditor(_ window: NSWindow, openEditor: @escaping () -> Void, openSettings: @escaping () -> Void) {
+    func connectEditor(_ window: NSWindow) {
         editorWindow = window
+        hideInitialWindowIfNeeded()
+    }
+
+    /// Called from the menu commands, which exist even if a file launched the app without its main window.
+    func connectWindowActions(openEditor: @escaping () -> Void, openSettings: @escaping () -> Void) {
         openEditorWindow = openEditor
         openSettingsWindow = openSettings
-        hideInitialWindowIfNeeded()
     }
 
     func shortcut(for action: DesktopAction) -> DesktopShortcut {
@@ -135,19 +146,11 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
             return
         }
 
-        let size = NSSize(width: 540, height: 380)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                              styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
-                              backing: .buffered, defer: false)
+        let window = makeMiniWindow()
         window.title = note.title
         window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.isReleasedWhenClosed = false
-        window.isMovableByWindowBackground = true
-        window.contentMinSize = NSSize(width: 300, height: 200)
-        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.delegate = self
-        let hostingController = NSHostingController(rootView: MiniEditorView(
+        setContent(MiniEditorView(
             noteID: id, store: store, preferences: preferences,
             openNoteLink: { [weak self] file, heading in
                 guard let self, self.store.openNoteLink(file, heading: heading) else { return }
@@ -160,17 +163,77 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
             },
             onDeletion: { [weak window] in window?.close() },
             onTitleChange: { [weak window] title in window?.title = title }
-        ))
+        ), in: window)
+        miniWindows[id] = window
+        present(window)
+    }
+
+    /// Opens a Markdown or text file in a mini editor that saves back to the file.
+    func openFile(_ url: URL) {
+        if let id = store.noteID(forFileAt: url) {
+            if store.editableNote(id) != nil {
+                showMiniEditor(for: id)
+            } else {
+                store.select(id)
+                showEditor()
+            }
+            return
+        }
+
+        let documents = NSDocumentController.shared
+        documents.autosavingDelay = 1
+        if let window = documents.document(for: url)?.windowControllers.first?.window {
+            present(window)
+            return
+        }
+        do {
+            let document = try TextFileDocument(contentsOf: url, ofType: documents.typeForContents(of: url))
+            let window = makeMiniWindow()
+            setContent(TextFileEditorView(
+                content: document.content, directory: url.deletingLastPathComponent(), preferences: preferences,
+                openNoteLink: { [weak self, weak document] file, heading in
+                    self?.openLink(to: file, heading: heading, from: document?.fileURL ?? url)
+                },
+                onChange: { [weak document] in document?.updateText($0) }
+            ), in: window)
+            documents.addDocument(document)
+            document.addWindowController(NSWindowController(window: window))
+            documents.noteNewRecentDocumentURL(url)
+            present(window)
+        } catch {
+            NSApp.activate()
+            documents.presentError(error)
+        }
+    }
+
+    private func openLink(to file: String, heading: String?, from source: URL) {
+        let sibling = source.deletingLastPathComponent().appending(path: file)
+        if FileManager.default.fileExists(atPath: sibling.path) { openFile(sibling) }
+        else if store.openNoteLink(file, heading: heading) { showEditor() }
+    }
+
+    private func makeMiniWindow() -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.miniWindowSize),
+                              styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.isMovableByWindowBackground = true
+        window.contentMinSize = NSSize(width: 300, height: 200)
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        return window
+    }
+
+    private func setContent(_ view: some View, in window: NSWindow) {
+        let hostingController = NSHostingController(rootView: view)
         hostingController.sizingOptions = []
         window.contentViewController = hostingController
-        window.setContentSize(size)
+        window.setContentSize(Self.miniWindowSize)
         if let frame = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })?.visibleFrame {
             window.setFrameOrigin(NSPoint(x: frame.midX - window.frame.width / 2, y: frame.midY - window.frame.height / 2))
         } else {
             window.center()
         }
-        miniWindows[id] = window
-        present(window)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -236,6 +299,7 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     @objc func showEditor() {
+        shouldHideInitialWindow = false
         if let editorWindow, editorWindow.isVisible || editorWindow.isMiniaturized {
             present(editorWindow)
         } else {
@@ -274,16 +338,10 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
 
 struct DesktopWindowAttachment: NSViewRepresentable {
     let desktop: DesktopController
-    @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
 
     func makeNSView(context: Context) -> AttachmentView {
         let view = AttachmentView()
-        let openWindow = openWindow
-        let openSettings = openSettings
-        view.onAttach = { window in
-            desktop.connectEditor(window, openEditor: { openWindow(id: "editor") }, openSettings: { openSettings() })
-        }
+        view.onAttach = { desktop.connectEditor($0) }
         return view
     }
 
@@ -296,6 +354,16 @@ struct DesktopWindowAttachment: NSViewRepresentable {
             super.viewDidMoveToWindow()
             if let window { onAttach?(window) }
         }
+    }
+}
+
+extension View {
+    func miniEditorStyle(_ theme: EditorTheme) -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(theme.palette.paper.ignoresSafeArea())
+            .foregroundStyle(theme.palette.ink)
+            .tint(theme.palette.accent)
+            .preferredColorScheme(theme.colorScheme)
     }
 }
 
@@ -322,11 +390,7 @@ private struct MiniEditorView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(preferences.theme.palette.paper.ignoresSafeArea())
-        .foregroundStyle(preferences.theme.palette.ink)
-        .tint(preferences.theme.palette.accent)
-        .preferredColorScheme(preferences.theme.colorScheme)
+        .miniEditorStyle(preferences.theme)
         .sheet(item: $librarySearch) { mode in
             NoteLibrarySearchView(notes: store.activeNotes, mode: mode, palette: preferences.theme.palette) { note, query in
                 DispatchQueue.main.async { openSearchResult(note, query) }

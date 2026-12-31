@@ -4,8 +4,8 @@ import Synchronization
 
 enum MarkdownResources {
     static func url(_ name: String, extension fileExtension: String) -> URL? {
-        Bundle.main.url(forResource: name, withExtension: fileExtension) ??
-            Bundle.main.url(forResource: name, withExtension: fileExtension, subdirectory: "MarkdownResources")
+        Bundle.app.url(forResource: name, withExtension: fileExtension) ??
+            Bundle.app.url(forResource: name, withExtension: fileExtension, subdirectory: "MarkdownResources")
     }
 }
 

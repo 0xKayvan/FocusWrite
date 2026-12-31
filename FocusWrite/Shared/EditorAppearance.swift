@@ -233,7 +233,7 @@ enum BundledEditorFonts {
 
     private static let registration: Void = {
         for name in ["KawkabMono-Regular", "KawkabMono-Bold"] {
-            let bundle = Bundle.main
+            let bundle = Bundle.app
             if let url = bundle.url(forResource: name, withExtension: "otf") ??
                 bundle.url(forResource: name, withExtension: "otf", subdirectory: "Fonts") {
                 CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)

@@ -20,6 +20,8 @@ struct FocusWriteApp: App {
         }
         .defaultSize(width: 1080, height: 720)
         .windowStyle(.hiddenTitleBar)
+        // Files open in mini editors, not in this window.
+        .handlesExternalEvents(matching: [])
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button(action: desktop.store.createNote) { Lucide.label("New Note", "notebook-pen") }
@@ -29,7 +31,7 @@ struct FocusWriteApp: App {
                 Button(action: desktop.newMiniNote) { Lucide.label("New Mini Note", "app-window") }
             }
 
-            WritingCommands(preferences: desktop.preferences, showsFontPicker: $showsFontPicker)
+            WritingCommands(desktop: desktop, preferences: desktop.preferences, showsFontPicker: $showsFontPicker)
         }
 
         Settings {
@@ -43,10 +45,14 @@ struct FocusWriteApp: App {
 
 #if os(macOS)
 private struct WritingCommands: Commands {
+    let desktop: DesktopController
     @Bindable var preferences: EditorPreferences
     @Binding var showsFontPicker: Bool
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some Commands {
+        let _ = desktop.connectWindowActions(openEditor: { openWindow(id: "editor") }, openSettings: { openSettings() })
         CommandMenu("Writing") {
             Toggle("Show Sidebars", isOn: $preferences.showsSidebar)
                 .keyboardShortcut(DesktopCommandShortcut.sidebar.shortcut)

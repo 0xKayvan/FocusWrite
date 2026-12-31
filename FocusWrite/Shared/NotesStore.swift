@@ -223,6 +223,13 @@ final class NotesStore {
         return true
     }
 
+    /// The library note stored at `url`, if there is one.
+    func noteID(forFileAt url: URL) -> UUID? {
+        let url = url.resolvingSymlinksInPath()
+        guard url.deletingLastPathComponent().path == directory.resolvingSymlinksInPath().path else { return nil }
+        return notes.first { $0.fileName.caseInsensitiveCompare(url.lastPathComponent) == .orderedSame }?.id
+    }
+
     func createNote() {
         createNote(selecting: true)
     }

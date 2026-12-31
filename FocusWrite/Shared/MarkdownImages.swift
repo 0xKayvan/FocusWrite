@@ -11,6 +11,7 @@ final class MarkdownImages {
     }
 
     var directory: URL?
+    var loadsRemoteImages = true
     var onChange: (() -> Void)?
 
     private var images: [URL: State] = [:]
@@ -61,7 +62,7 @@ final class MarkdownImages {
         let path = destination.removingPercentEncoding ?? destination
         if let url = URL(string: destination), let scheme = url.scheme?.lowercased() {
             switch scheme {
-            case "https", "http": return url.host == nil ? nil : url
+            case "https", "http": return url.host == nil || !loadsRemoteImages ? nil : url
             case "file": return url
             default: return nil
             }

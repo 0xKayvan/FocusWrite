@@ -29,8 +29,8 @@ enum Lucide {
     static func hasIcon(_ name: String) -> Bool { codepoints[name] != nil }
 
     private static func resource(_ name: String, extension ext: String) -> URL? {
-        Bundle.main.url(forResource: name, withExtension: ext) ??
-            Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "LucideResources")
+        Bundle.app.url(forResource: name, withExtension: ext) ??
+            Bundle.app.url(forResource: name, withExtension: ext, subdirectory: "LucideResources")
     }
 
     @MainActor static func label(_ title: String, _ name: String, size: CGFloat = 16) -> Label<Text, Image> {

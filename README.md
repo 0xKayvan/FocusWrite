@@ -50,6 +50,12 @@ Open Settings from the bottom of the Library sidebar, or press Command-comma on 
 
 Under Settings → Writing, Text Direction can follow each paragraph automatically or use an explicit left-to-right or right-to-left direction. Code blocks use left-to-right layout. FocusWrite bundles Kawkab Mono for Persian writing. System Monospace uses it in paragraphs containing Arabic-script text, and it can also be selected under Fonts.
 
+### Markdown and text files on macOS
+
+Right-click a `.md` or `.txt` file in Finder and choose **Open With → FocusWrite** to edit it in a mini editor. To always use FocusWrite, choose **Get Info**, pick it under **Open with**, and click **Change All**. Edits save back to the file, which keeps its place, text encoding, and line endings, and isn’t added to your notes. Images you paste or drop go into an `Attachments` folder next to the file.
+
+Select a Markdown file in Finder and press Space to preview it with your FocusWrite theme and fonts. Open FocusWrite once after installing to turn this on. If you still see the standard preview, run `killall Finder QuickLookUIService` in Terminal to restart Finder, then check that FocusWrite is on under the Quick Look extensions in System Settings. Previews work offline, so images from the web aren’t loaded. macOS always uses its own preview for `.txt` files.
+
 ### Mini editors and menu bar on macOS
 
 Right-click a note and choose **Mini Editor** to open it in a small window. Mini editors autosave to the same note library. While FocusWrite is running, Control–Option–Command–F opens the main window and Control–Option–Command–N creates a mini note. Change either combination in Settings → Shortcuts.
@@ -93,7 +99,7 @@ Use `$…$` for inline math and `$$…$$` for display math. The editor typesets 
 
 Open [FocusWrite.xcodeproj](FocusWrite.xcodeproj), select the **FocusWrite** scheme and a Mac, iPhone, or iPad destination, then run. FocusWrite targets macOS 15, iOS 18, and iPadOS 18 or later. Running on a physical iPhone or iPad requires selecting your development team in Xcode.
 
-The one app target shares its SwiftUI screens, storage, settings, and Markdown rendering. The AppKit and UIKit text views expose the selection and wrapped caret line for the writing modes.
+The one app target shares its SwiftUI screens, storage, settings, and Markdown rendering. The macOS app embeds **FocusWritePreview**, a Quick Look extension that reuses the same renderer. The AppKit and UIKit text views expose the selection and wrapped caret line for the writing modes.
 
 ## License
 

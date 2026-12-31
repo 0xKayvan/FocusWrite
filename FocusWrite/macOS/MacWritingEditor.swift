@@ -208,6 +208,15 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
         }
     }
 
+    /// Shows rendered text that can be selected but not edited. It never contacts a server the text points to.
+    func showReadOnly(_ text: String, imageDirectory: URL) {
+        markdownLayout.images.directory = imageDirectory
+        markdownLayout.images.loadsRemoteImages = false
+        markdownLayout.revealsSource = false
+        editor.isEditable = false
+        editor.string = text
+    }
+
     func updateSource(_ text: String) {
         guard editor.string != text else { return }
         preservedScrollAnchor = nil
@@ -875,7 +884,7 @@ final class WritingTextView: NSTextView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard string.isEmpty, let font else { return }
+        guard isEditable, string.isEmpty, let font else { return }
 
         let direction = (typingAttributes[.paragraphStyle] as? NSParagraphStyle)?.baseWritingDirection ?? .leftToRight
         let area = CGRect(origin: textContainerOrigin, size: CGSize(width: textContainer?.size.width ?? bounds.width, height: bounds.height))

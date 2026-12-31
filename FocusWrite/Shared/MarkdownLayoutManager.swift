@@ -62,6 +62,8 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     @MainActor private(set) lazy var images = MarkdownImages()
     @MainActor private(set) lazy var diagrams = MarkdownDiagrams()
     @MainActor weak var outline: HeadingOutline?
+    /// Whether the element at the selection shows its Markdown source.
+    var revealsSource = true
 
     private static let linkDestination = NSAttributedString.Key("FocusWriteLinkDestination")
     private static let highlightBackground = NSAttributedString.Key("FocusWriteHighlightBackground")
@@ -258,8 +260,8 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         let full = NSRange(location: 0, length: storage.length)
         let caret = min(selection.location, storage.length)
         let range = NSRange(location: caret, length: min(selection.length, storage.length - caret))
-        let expanded = expandFolds(touching: range)
-        let visible = Set(document.elements.indices.filter { document.elements[$0].showsSource(at: range) })
+        let expanded = revealsSource && expandFolds(touching: range)
+        let visible = revealsSource ? Set(document.elements.indices.filter { document.elements[$0].showsSource(at: range) }) : []
         let focus = dimsParagraphs ? Self.paragraph(in: nsText, at: caret) : nil
         guard sourceChanged || directionChanged || expanded || force || previewWidthChanged || visible != revealed || focus != activeParagraph else {
             return false
