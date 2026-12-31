@@ -119,7 +119,7 @@ struct WorkspaceView: View {
     private let dividerWidth: CGFloat = 1
     private let headerHeight: CGFloat = 52
     #if os(macOS)
-    private let windowControlsInset: CGFloat = 80
+    private let windowControlsInset: CGFloat = 90
     #endif
 
     private func browserLayout(for width: CGFloat) -> BrowserLayout {
