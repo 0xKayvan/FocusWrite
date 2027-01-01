@@ -40,10 +40,10 @@ struct NoteTagStrip: View {
                     .accessibilityHint("Show notes with this tag")
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 19)
         }
         .scrollIndicators(.hidden)
-        .padding(.vertical, 5)
+        .padding(.top, 5)
         .accessibilityLabel("Note Tags")
     }
 }

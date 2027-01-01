@@ -689,11 +689,13 @@ struct WorkspaceView: View {
     private var editorPane: some View {
         editor
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .bar(edge: .bottom) { statusBar }
-            .bar(edge: .top) {
-                if let id = store.selectedID, store.status(for: id) == .active {
-                    let tags = store.tags(for: id)
-                    if !tags.isEmpty { NoteTagStrip(tags: tags, store: store, palette: palette, browse: browseTag) }
+            .bar(edge: .bottom) {
+                VStack(spacing: 0) {
+                    if let id = store.selectedID, store.status(for: id) == .active {
+                        let tags = store.tags(for: id)
+                        if !tags.isEmpty { NoteTagStrip(tags: tags, store: store, palette: palette, browse: browseTag) }
+                    }
+                    statusBar
                 }
             }
             .background(palette.paper.ignoresSafeArea())
