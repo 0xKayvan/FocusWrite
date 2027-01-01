@@ -129,7 +129,7 @@ struct WorkspaceView: View {
         Binding {
             guard hasEditableNote else { return false }
             if compactNavigation { return showsCompactContents }
-            return preferences.showsContents && (hasRoomForContents || opensContentsInNarrowWindow)
+            return preferences.showsContents && !preferences.hidesContents && (hasRoomForContents || opensContentsInNarrowWindow)
         } set: { shows in
             guard hasEditableNote else { return }
             if compactNavigation {
@@ -138,7 +138,10 @@ struct WorkspaceView: View {
             }
             contentsOpening.date = shows ? .now : nil
             opensContentsInNarrowWindow = shows && !hasRoomForContents
-            if shows { opensLibraryInNarrowWindow = false }
+            if shows {
+                opensLibraryInNarrowWindow = false
+                preferences.hidesContents = false
+            }
             if shows || hasRoomForContents { preferences.showsContents = shows }
         }
     }
@@ -199,6 +202,9 @@ struct WorkspaceView: View {
             // Every step of a resize updates the split view, which would undo the collapser's work if this still had the old value.
             if preferences.showsSidebar, preferences.showsLibrarySidebar { splitVisibility = hasRoom ? .all : .doubleColumn }
             #endif
+        }
+        .onChange(of: preferences.hidesContents) { _, hides in
+            if !hides { contentsOpening.date = .now }
         }
         .background {
             ContentsRoomReader(preferences: preferences, width: workspaceWidth) { hasRoom in
@@ -991,7 +997,8 @@ private struct ContentsRoomReader: View {
     let onChange: (Bool) -> Void
 
     private var hasRoom: Bool {
-        guard preferences.showsSidebar else { return width >= 580 }
+        // While the contents are hidden with the sidebars, this stays the same, so they come back together.
+        guard preferences.showsSidebar || preferences.hidesContents else { return width >= 580 }
         // Counts a library that is only hidden because the window is narrow. Otherwise the table of contents would take its
         // place the moment it closes.
         let library = preferences.showsLibrarySidebar ? preferences.librarySidebarWidth : 0
@@ -1011,7 +1018,6 @@ private struct SidebarsToggle: View {
         Toggle(isOn: Binding {
             !preferences.showsSidebar
         } set: { hides in
-            if !hides { preferences.showsLibrarySidebar = true }
             preferences.showsSidebar = !hides
         }) {
             Lucide.label(title, preferences.showsSidebar ? "expand" : "shrink")

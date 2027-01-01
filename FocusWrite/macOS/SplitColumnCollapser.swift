@@ -63,6 +63,9 @@ struct SplitColumnCollapser: NSViewRepresentable {
         private var hasPlacedColumns = false
         private var isAnimating = false
         private var lastResize: Date?
+        private var lastAnimation: Date?
+
+        private static let minimumAnimatedWidth: CGFloat = 1060
 
         /// Animating the columns while the window changes size makes both fight over the space.
         private var isResizing: Bool { lastResize.map { Date.now.timeIntervalSince($0) < 0.3 } ?? false }
@@ -101,12 +104,16 @@ struct SplitColumnCollapser: NSViewRepresentable {
             }
             guard first.isCollapsed == columns.showsFirst || second.isCollapsed == columns.showsSecond else { return }
             progress?.isMoving = true
-            measureWidths(in: controller)
+            // Right after an animation the columns can still be settling.
+            if lastAnimation.map({ Date.now.timeIntervalSince($0) > 0.5 }) ?? true { measureWidths(in: controller) }
             if second.isCollapsed, columns.showsSecond { prepareToExpand(in: controller, showsFirst: columns.showsFirst) }
 
-            guard animates, !isResizing, window?.occlusionState.contains(.visible) == true else {
+            guard animates, !isResizing, hasRoomToAnimate(in: controller, columns: columns), window?.occlusionState.contains(.visible) == true else {
+                let frame = window?.frame
                 first.isCollapsed = !columns.showsFirst
                 second.isCollapsed = !columns.showsSecond
+                // Without an animation, AppKit ignores the collapse behavior and widens the window.
+                if let window, let frame, window.frame != frame { window.setFrame(frame, display: true) }
                 reportWidths()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.progress?.isMoving = false }
                 return
@@ -124,6 +131,8 @@ struct SplitColumnCollapser: NSViewRepresentable {
         }
 
         private func finishAnimation() {
+            lastAnimation = .now
+            correctWidths()
             NotificationCenter.default.post(name: .columnsDidAnimate, object: window)
             // Saving updates the workspace, which would have interrupted the animation.
             reportWidths()
@@ -133,6 +142,12 @@ struct SplitColumnCollapser: NSViewRepresentable {
                 self?.progress?.isMoving = false
                 self?.updateColumns()
             }
+        }
+
+        /// When both sidebars open in a narrower window, AppKit keeps the editor as wide as it was, partly outside the window.
+        private func hasRoomToAnimate(in controller: NSSplitViewController, columns: Columns) -> Bool {
+            guard controller.splitViewItems[1].isCollapsed, columns.showsFirst, columns.showsSecond else { return true }
+            return controller.splitView.bounds.width >= Self.minimumAnimatedWidth
         }
 
         private func reportWidths() {
@@ -146,6 +161,14 @@ struct SplitColumnCollapser: NSViewRepresentable {
             guard !controller.splitViewItems[1].isCollapsed else { return }
             // The second column also extends behind the first one, so measure to its trailing edge.
             widths?.second = panes[1].frame.maxX - (showsFirst ? panes[0].frame.width + split.dividerThickness : 0)
+        }
+
+        /// Columns that open again right after they closed can end up with other widths.
+        private func correctWidths() {
+            guard let controller, let widths, !controller.splitViewItems[0].isCollapsed, !controller.splitViewItems[1].isCollapsed else { return }
+            let split = controller.splitView, panes = split.arrangedSubviews
+            guard abs(panes[0].frame.width - widths.first) > 2 || abs(panes[1].frame.maxX - widths.first - widths.second) > 2 else { return }
+            restoreWidths(in: controller)
         }
 
         /// AppKit doesn't keep the widths of columns that were hidden when the app quit.
@@ -175,7 +198,7 @@ struct SplitColumnCollapser: NSViewRepresentable {
             var ancestor = superview
             while let view = ancestor {
                 if let split = view as? NSSplitView, let controller = split.delegate as? NSSplitViewController {
-                    for item in controller.splitViewItems where item.canCollapse {
+                    for item in controller.splitViewItems {
                         item.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
                     }
                 }

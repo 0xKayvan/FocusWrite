@@ -105,7 +105,11 @@ final class EditorPreferences {
         didSet { defaults.set(theme.rawValue, forKey: "editorTheme") }
     }
     var showsSidebar: Bool {
-        didSet { defaults.set(showsSidebar, forKey: "showsSidebar") }
+        didSet {
+            guard showsSidebar != oldValue else { return }
+            defaults.set(showsSidebar, forKey: "showsSidebar")
+            hidesContents = !showsSidebar
+        }
     }
     var showsLibrarySidebar: Bool {
         didSet { defaults.set(showsLibrarySidebar, forKey: "showsLibrarySidebar") }
@@ -128,6 +132,10 @@ final class EditorPreferences {
     }
     var showsContents: Bool {
         didSet { defaults.set(showsContents, forKey: "showsContents") }
+    }
+    /// Hiding the sidebars also hides the table of contents. `showsContents` stays as it was, so showing them restores it.
+    var hidesContents: Bool {
+        didSet { defaults.set(hidesContents, forKey: "hidesContents") }
     }
     var dimsParagraphs: Bool {
         didSet { defaults.set(dimsParagraphs, forKey: "dimsParagraphs") }
@@ -176,6 +184,7 @@ final class EditorPreferences {
         compactNoteList = defaults.bool(forKey: "compactNoteList")
         noteListSort = defaults.string(forKey: "noteListSort").flatMap(NoteListSort.init(rawValue:)) ?? .edited
         showsContents = defaults.object(forKey: "showsContents") as? Bool ?? true
+        hidesContents = defaults.bool(forKey: "hidesContents")
         dimsParagraphs = defaults.bool(forKey: "dimsParagraphs")
         typewriterMode = defaults.bool(forKey: "typewriterMode")
     }
