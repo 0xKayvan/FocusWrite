@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="FocusWrite/Shared/Assets.xcassets/AppIcon.appiconset/mac-256@1x.png" width="144" height="144" alt="FocusWrite app icon">
+  <img src="FocusWrite/Resources/Assets.xcassets/AppIcon.appiconset/mac-256@1x.png" width="144" height="144" alt="FocusWrite app icon">
 </p>
 
 <h1 align="center">FocusWrite</h1>
@@ -105,4 +105,4 @@ The one app target shares its SwiftUI screens, storage, settings, and Markdown r
 
 Copyright © 2026 Kayvan. FocusWrite is licensed under the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`). See [LICENSE](LICENSE) for the full text.
 
-Bundled fonts and libraries retain their respective licenses and notices, included in [Fonts](FocusWrite/Shared/Fonts) and [MarkdownResources](FocusWrite/Shared/MarkdownResources).
+Bundled fonts and libraries retain their respective licenses and notices, included in [Fonts](FocusWrite/Resources/Fonts) and [MarkdownResources](FocusWrite/Resources/MarkdownResources).

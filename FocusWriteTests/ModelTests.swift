@@ -81,8 +81,7 @@ struct NoteTests {
 
 @MainActor
 struct EditorPreferencesTests {
-    private let settings = TestDefaults()
-    private var defaults: UserDefaults { settings.defaults }
+    private let defaults = TestDefaults()
 
     @Test func hidingTheSidebarsHidesTheContents() {
         let preferences = EditorPreferences(defaults: defaults)

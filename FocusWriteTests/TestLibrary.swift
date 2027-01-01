@@ -1,27 +1,29 @@
 import Foundation
 
-/// Settings that are removed with this object.
-final class TestDefaults {
-    let name = "FocusWriteTests-" + UUID().uuidString
-    var defaults: UserDefaults { UserDefaults(suiteName: name)! }
+/// Settings that stay in memory, so tests leave no files behind.
+final class TestDefaults: UserDefaults {
+    private var values: [String: Any] = [:]
 
-    deinit {
-        defaults.removePersistentDomain(forName: name)
-        try? FileManager.default.removeItem(at: .libraryDirectory.appending(path: "Preferences/\(name).plist"))
-    }
+    override func object(forKey key: String) -> Any? { values[key] }
+    override func string(forKey key: String) -> String? { values[key] as? String }
+    override func data(forKey key: String) -> Data? { values[key] as? Data }
+    override func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
+    override func double(forKey key: String) -> Double { values[key] as? Double ?? 0 }
+    override func set(_ value: Any?, forKey key: String) { values[key] = value }
+    override func set(_ value: Bool, forKey key: String) { values[key] = value }
+    override func set(_ value: Double, forKey key: String) { values[key] = value }
+    override func removeObject(forKey key: String) { values[key] = nil }
 }
 
 /// A notes store in its own temporary folder, with its own settings.
 @MainActor
 final class TestLibrary {
     let directory: URL
-    let defaults: UserDefaults
-    private let settings = TestDefaults()
+    let defaults = TestDefaults()
     private(set) var store: NotesStore
 
     init(welcomeNote: Bool = false) {
-        defaults = settings.defaults
-        directory = URL.temporaryDirectory.appending(path: settings.name, directoryHint: .isDirectory)
+        directory = URL.temporaryDirectory.appending(path: "FocusWriteTests-" + UUID().uuidString, directoryHint: .isDirectory)
         if !welcomeNote { defaults.set(true, forKey: "hasCreatedWelcomeNote") }
         store = NotesStore(directory: directory, defaults: defaults)
     }
