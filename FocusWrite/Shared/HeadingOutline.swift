@@ -50,7 +50,6 @@ struct OutlinedWritingSurface: View {
     let source: String
     let imageDirectory: URL
     let preferences: EditorPreferences
-    let usesInlineContents: Bool
     @Binding var showsContentsSheet: Bool
     var headingRequest: NoteHeadingRequest?
     var openNoteLink: ((String, String?) -> Void)?
@@ -59,22 +58,15 @@ struct OutlinedWritingSurface: View {
     let onChange: (String) -> Void
 
     @State private var outline = HeadingOutline()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var palette: EditorPalette { preferences.theme.palette }
 
     var body: some View {
-        HStack(spacing: 0) {
-            NoteWritingSurface(
-                source: source, imageDirectory: imageDirectory, preferences: preferences,
-                outline: outline, headingRequest: headingRequest, openNoteLink: openNoteLink,
-                finder: finder, onShortcut: performShortcut, onChange: onChange
-            )
-            if usesInlineContents {
-                sidebar
-            }
-        }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: preferences.showsContents)
+        NoteWritingSurface(
+            source: source, imageDirectory: imageDirectory, preferences: preferences,
+            outline: outline, headingRequest: headingRequest, openNoteLink: openNoteLink,
+            finder: finder, onShortcut: performShortcut, onChange: onChange
+        )
         .sheet(isPresented: $showsContentsSheet) {
             contents(close: { showsContentsSheet = false })
                 .foregroundStyle(palette.ink)
@@ -87,36 +79,20 @@ struct OutlinedWritingSurface: View {
 
     private func performShortcut(_ shortcut: WritingShortcut) -> Bool {
         guard shortcut == .contents else { return onShortcut?(shortcut) ?? false }
-        if usesInlineContents { preferences.showsContents.toggle() }
-        else { showsContentsSheet.toggle() }
+        showsContentsSheet.toggle()
         return true
     }
 
-    private var sidebar: some View {
-        let width: CGFloat = 216
-        let showsContents = preferences.showsContents
-        return HStack(spacing: 0) {
-            Rectangle().fill(palette.rule).frame(width: 1)
-            contents()
-        }
-        .frame(width: width)
-        .offset(x: showsContents ? 0 : width)
-        .frame(width: showsContents ? width : 0, alignment: .trailing)
-        .clipped()
-        .allowsHitTesting(showsContents)
-        .accessibilityHidden(!showsContents)
-    }
-
-    private func contents(close: (() -> Void)? = nil) -> some View {
+    private func contents(close: @escaping () -> Void) -> some View {
         HeadingContentsView(outline: outline, palette: palette,
                             writingDirection: preferences.writingDirection, close: close) { heading in
-            close?()
+            close()
             outline.jumpToHeading?(heading.location)
         }
     }
 }
 
-private struct HeadingContentsView: View {
+struct HeadingContentsView: View {
     let outline: HeadingOutline
     let palette: EditorPalette
     let writingDirection: WritingDirection
@@ -201,7 +177,6 @@ private struct HeadingContentsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.sidebar)
     }
 
     private func layoutDirection(for title: String) -> LayoutDirection {

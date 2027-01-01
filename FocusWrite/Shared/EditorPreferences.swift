@@ -110,6 +110,10 @@ final class EditorPreferences {
     var showsLibrarySidebar: Bool {
         didSet { defaults.set(showsLibrarySidebar, forKey: "showsLibrarySidebar") }
     }
+    /// The saved widths at launch. The split view starts from these. Giving it each newly saved width would make it lay out
+    /// its columns again.
+    let initialLibraryWidth: CGFloat
+    let initialNoteListWidth: CGFloat
     var librarySidebarWidth: CGFloat {
         didSet { defaults.set(Double(librarySidebarWidth), forKey: "librarySidebarWidth") }
     }
@@ -164,9 +168,11 @@ final class EditorPreferences {
         showsSidebar = showsNotes
         showsLibrarySidebar = defaults.object(forKey: "showsLibrarySidebar") as? Bool ?? showsNotes
         let libraryWidth = defaults.double(forKey: "librarySidebarWidth")
-        librarySidebarWidth = libraryWidth.isFinite && libraryWidth > 0 ? libraryWidth : 182
+        initialLibraryWidth = libraryWidth.isFinite && libraryWidth > 0 ? libraryWidth : 182
+        librarySidebarWidth = initialLibraryWidth
         let notesWidth = defaults.double(forKey: "noteListSidebarWidth")
-        noteListSidebarWidth = notesWidth.isFinite && notesWidth > 0 ? notesWidth : 224
+        initialNoteListWidth = notesWidth.isFinite && notesWidth > 0 ? notesWidth : 224
+        noteListSidebarWidth = initialNoteListWidth
         compactNoteList = defaults.bool(forKey: "compactNoteList")
         noteListSort = defaults.string(forKey: "noteListSort").flatMap(NoteListSort.init(rawValue:)) ?? .edited
         showsContents = defaults.object(forKey: "showsContents") as? Bool ?? true

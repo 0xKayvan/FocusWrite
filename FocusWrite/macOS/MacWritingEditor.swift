@@ -20,6 +20,7 @@ struct WritingEditor: NSViewRepresentable {
     var openNoteLink: ((String, String?) -> Void)?
     var finder: NoteFindSession?
     var findMatch: NSRange?
+    var barInsets = VerticalInsets()
     var onShortcut: ((WritingShortcut) -> Bool)?
     let onChange: (String) -> Void
 
@@ -60,9 +61,16 @@ struct WritingEditor: NSViewRepresentable {
     }
 
     private func configure(_ view: WritingScrollView) {
+        view.barInsets = barInsets
         view.configure(font: font, headingFont: headingFont, codeFont: codeFont, width: width, theme: theme,
                        dimsParagraphs: dimsParagraphs, typewriterMode: typewriterMode, writingDirection: writingDirection)
     }
+}
+
+extension Notification.Name {
+    /// Sent with the window as its object, around the animation that shows or hides columns.
+    static let columnsWillAnimate = Notification.Name("FocusWriteColumnsWillAnimate")
+    static let columnsDidAnimate = Notification.Name("FocusWriteColumnsDidAnimate")
 }
 
 final class WritingScrollView: NSScrollView, NSTextViewDelegate {
@@ -72,6 +80,27 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
     var openNoteLink: ((String, String?) -> Void)?
     var onShortcut: ((WritingShortcut) -> Bool)?
     private var lastHeadingRequest: UUID?
+
+    var barInsets = VerticalInsets() {
+        didSet {
+            guard barInsets != oldValue else { return }
+            preserveTypewriterReadingPosition(insets: oldValue)
+            let wasAtTop = contentView.bounds.minY <= -oldValue.top
+            contentInsets = NSEdgeInsets(top: barInsets.top, left: 0, bottom: barInsets.bottom, right: 0)
+            if wasAtTop, !typewriterMode { scrollClip(to: constrainedScrollOrigin(y: -barInsets.top)) }
+            needsLayout = true
+        }
+    }
+
+    /// The part of the text view that no bar covers.
+    private var uncoveredBounds: NSRect { uncoveredBounds(insets: barInsets) }
+
+    private func uncoveredBounds(insets: VerticalInsets) -> NSRect {
+        var bounds = contentView.bounds
+        bounds.origin.y += insets.top
+        bounds.size.height = max(0, bounds.height - insets.top - insets.bottom)
+        return bounds
+    }
 
     private var writingWidth = WritingWidth.medium
     private var writingDirection = WritingDirection.automatic
@@ -89,14 +118,28 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
     private var lastViewportSize: NSSize = .zero
     private var textScrollOffsetOnExit: CGFloat?
     private var preservedScrollAnchor: MarkdownLayoutManager.ViewportAnchor?
+    private struct Reading {
+        let anchor: MarkdownLayoutManager.ViewportAnchor
+        /// The insertion point was visible, so it has to stay visible.
+        let followsCaret: Bool
+        var scrollY: CGFloat = 0
+        var textLength = 0
+    }
+    private var lastReading: Reading?
+    private var pendingReading: Reading?
     private var needsFocus = false
+    /// Keeps the lines as they are while the sidebars move. Wrapping a long note again on every frame is too slow.
+    private var holdsTextWidth = false
+    private static let longNoteLength = 15_000
 
     init() {
         let storage = NSTextStorage()
         let layout = MarkdownLayoutManager()
         markdownLayout = layout
         let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
-        container.widthTracksTextView = true
+        // `updateInsets` sets the width. Following the view would lay the text out again on every frame of a resize, even
+        // when only the margins change.
+        container.widthTracksTextView = false
         container.lineFragmentPadding = 0
         layout.addTextContainer(container)
         storage.addLayoutManager(layout)
@@ -107,6 +150,7 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
         hasVerticalScroller = true
         autohidesScrollers = true
         borderType = .noBorder
+        automaticallyAdjustsContentInsets = false
         contentView.drawsBackground = false
 
         editor.delegate = self
@@ -138,6 +182,8 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
         editor.followLink = { [weak self] link in self?.follow(link) }
         editor.onShortcut = { [weak self] shortcut in self?.performShortcut(shortcut) ?? false }
         addSubview(gutter, positioned: .above, relativeTo: contentView)
+        NotificationCenter.default.addObserver(self, selector: #selector(columnsWillAnimate), name: .columnsWillAnimate, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(columnsDidAnimate), name: .columnsDidAnimate, object: nil)
         markdownLayout.images.onChange = { [weak self] in
             guard let self else { return }
             self.renderMarkdown(force: true)
@@ -146,7 +192,7 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
         }
         markdownLayout.diagrams.onChange = { [weak self] in
             guard let self else { return }
-            let y = self.contentView.bounds.minY - self.editor.textContainerOrigin.y
+            let y = self.uncoveredBounds.minY - self.editor.textContainerOrigin.y
             self.preservedScrollAnchor = self.preservedScrollAnchor ?? self.markdownLayout.viewportAnchor(at: y)
             self.renderMarkdown(force: true)
             self.needsTextResize = true
@@ -170,7 +216,7 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
         let geometryChanged = fontChanged || width != writingWidth || modeChanged || directionChanged
         let focusChanged = dimsParagraphs != self.dimsParagraphs
         if modeChanged {
-            textScrollOffsetOnExit = typewriterMode ? nil : contentView.bounds.minY - editor.textContainerOrigin.y
+            textScrollOffsetOnExit = typewriterMode ? nil : uncoveredBounds.minY - editor.textContainerOrigin.y
         } else if geometryChanged {
             preserveTypewriterReadingPosition()
         }
@@ -279,7 +325,7 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
 
     private func toggleCheckbox(_ edit: MarkdownDocument.ShortcutEdit) {
         let viewport = contentView.bounds.origin
-        let anchor = markdownLayout.viewportAnchor(at: viewport.y - editor.textContainerOrigin.y)
+        let anchor = markdownLayout.viewportAnchor(at: uncoveredBounds.minY - editor.textContainerOrigin.y)
         editor.breakUndoCoalescing()
         guard editor.performValidatedReplacement(in: edit.range, with: NSAttributedString(string: edit.replacement)) else { return }
         editor.breakUndoCoalescing()
@@ -311,7 +357,7 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
     func toggleHeadingFold(_ id: Int) {
         guard !editor.hasMarkedText() else { return }
         let selection = markdownLayout.selectionOutsideFold(id, selection: editor.selectedRange())
-        let y = contentView.bounds.minY - editor.textContainerOrigin.y
+        let y = uncoveredBounds.minY - editor.textContainerOrigin.y
         let anchor = preservedScrollAnchor ?? markdownLayout.viewportAnchor(at: y)
         guard markdownLayout.toggleHeadingFold(id) else { return }
         preservedScrollAnchor = anchor
@@ -324,23 +370,72 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
     override func setFrameSize(_ newSize: NSSize) {
         if newSize != frame.size {
             preserveTypewriterReadingPosition()
+            // AppKit may scroll while it resizes the views, so read the position first.
+            pendingReading = pendingReading ?? currentReading()
         }
         super.setFrameSize(newSize)
     }
 
     override func layout() {
         super.layout()
-        let viewport = contentView.bounds.size
+        let viewport = uncoveredBounds.size
         let viewportChanged = viewport != lastViewportSize
+        let reading = viewportChanged ? pendingReading ?? currentReading() : nil
+        pendingReading = nil
         lastViewportSize = viewport
         let insetsChanged = updateInsets()
         if typewriterMode, viewportChanged || insetsChanged {
             needsTextResize = true
             updateCaretScroll(animated: false)
+        } else if let reading, !scrollScheduled {
+            restore(reading)
         } else if insetsChanged || markdownLayout.previewWidthChanged {
             scheduleCaretScroll()
         }
         gutter.frame = contentView.frame
+    }
+
+    /// What to keep in place while the editor changes size: the top of the note, the line with the insertion point, or the
+    /// first visible line.
+    private func currentReading() -> Reading? {
+        guard !typewriterMode, lastViewportSize.width > 0, !scrollScheduled, preservedScrollAnchor == nil,
+              !caretScrollAnimator.isAnimating else { return nil }
+        let scrollY = contentView.bounds.minY
+        // Sizes change in many small steps. Measuring again after each one would let the text drift.
+        if let lastReading, lastReading.scrollY == scrollY, lastReading.textLength == markdownLayout.textStorage?.length {
+            return lastReading
+        }
+        let origin = editor.textContainerOrigin.y
+        let top = uncoveredBounds.minY - origin
+        // The editor may already be shorter, so check what was visible before.
+        let caret = markdownLayout.viewportAnchor(
+            character: NSMaxRange(editor.selectedRange()), top: top, bottom: top + lastViewportSize.height
+        )
+        if scrollY <= -barInsets.top + 1 { return Reading(anchor: .offset(-origin), followsCaret: caret != nil) }
+        return Reading(anchor: caret ?? markdownLayout.viewportAnchor(at: top), followsCaret: caret != nil)
+    }
+
+    private func restore(_ reading: Reading) {
+        preservedScrollAnchor = reading.anchor
+        updateCaretScroll(animated: false)
+        if reading.followsCaret { editor.scrollRangeToVisible(NSRange(location: NSMaxRange(editor.selectedRange()), length: 0)) }
+        var reading = reading
+        reading.scrollY = contentView.bounds.minY
+        reading.textLength = markdownLayout.textStorage?.length ?? 0
+        lastReading = reading
+    }
+
+    @objc private func columnsWillAnimate(_ notification: Notification) {
+        guard notification.object as? NSWindow === window else { return }
+        holdsTextWidth = editor.textStorage.map { $0.length > Self.longNoteLength } ?? false
+    }
+
+    @objc private func columnsDidAnimate(_ notification: Notification) {
+        guard holdsTextWidth, notification.object as? NSWindow === window else { return }
+        let reading = currentReading()
+        holdsTextWidth = false
+        updateInsets()
+        if let reading { restore(reading) } else { scheduleCaretScroll() }
     }
 
     override func reflectScrolledClipView(_ clipView: NSClipView) {
@@ -425,21 +520,30 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
 
     @discardableResult
     private func updateInsets() -> Bool {
-        let viewport = contentSize
+        let viewport = uncoveredBounds.size
         guard viewport.width > 0, viewport.height > 0 else { return false }
 
         let lineHeight = appliedFont.flatMap { editor.layoutManager?.defaultLineHeight(for: $0) } ?? 20
-        let insets = NSSize(
+        var insets = NSSize(
             width: EditorLayout.horizontalInset(viewport: viewport.width, writingWidth: writingWidth),
             height: EditorLayout.verticalInset(
                 viewport: viewport.height, lineHeight: lineHeight, typewriterMode: typewriterMode
             )
         )
+        var containerWidth = max(0, viewport.width - 2 * insets.width)
+        if holdsTextWidth, let width = editor.textContainer?.size.width {
+            containerWidth = width
+            insets.width = max(32, floor((viewport.width - width) / 2))
+        }
         let insetsChanged = insets != editor.textContainerInset
         let minimumChanged = editor.minSize.height != viewport.height
 
         if minimumChanged {
             editor.minSize = NSSize(width: 0, height: viewport.height)
+        }
+        if let container = editor.textContainer, container.size.width != containerWidth {
+            container.size.width = containerWidth
+            needsTextResize = true
         }
         if insetsChanged {
             editor.textContainerInset = insets
@@ -498,15 +602,16 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
         }
     }
 
-    private func preserveTypewriterReadingPosition() {
+    private func preserveTypewriterReadingPosition(insets: VerticalInsets? = nil) {
         guard typewriterMode, window != nil, lastViewportSize.width > 0, !scrollScheduled,
               !caretScrollAnimator.isAnimating, preservedScrollAnchor == nil else { return }
 
-        let viewport = contentView.bounds
+        let viewport = uncoveredBounds(insets: insets ?? barInsets)
         let insertion = NSRange(location: NSMaxRange(editor.selectedRange()), length: 0)
         if let midpoint = caretMidpoint(at: insertion) {
-            let centered = constrainedScrollOrigin(y: midpoint - viewport.height / 2)
-            if abs(centered.y - viewport.minY) <= 1 { return }
+            let covered = viewport.minY - contentView.bounds.minY
+            let centered = constrainedScrollOrigin(y: midpoint - viewport.height / 2 - covered)
+            if abs(centered.y - contentView.bounds.minY) <= 1 { return }
         }
         preservedScrollAnchor = markdownLayout.viewportAnchor(at: viewport.minY - editor.textContainerOrigin.y)
     }
@@ -555,12 +660,13 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
             midpoint = caretMidpoint(at: insertion)
         }
         guard let midpoint else { return }
-        scrollVertically(to: midpoint - contentView.bounds.height / 2, animated: animated)
+        scrollVertically(to: midpoint - uncoveredBounds.height / 2, animated: animated)
     }
 
+    /// Scrolls until `y` is at the top of the uncovered part of the text view.
     private func scrollVertically(to y: CGFloat, animated: Bool = false) {
         let bounds = contentView.bounds
-        let target = constrainedScrollOrigin(y: y.rounded())
+        let target = constrainedScrollOrigin(y: (y - barInsets.top).rounded())
         guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               abs(target.y - bounds.minY) >= 1 else {
             caretScrollAnimator.stop()
@@ -600,6 +706,15 @@ final class WritingTextView: NSTextView {
     @objc func redo(_ sender: Any?) {
         breakUndoCoalescing()
         noteUndoManager.redo()
+    }
+
+    override func viewDidEndLiveResize() {
+        // AppKit scrolls to its own idea of the reading position here. `WritingScrollView` has already kept the right one.
+        let origin = enclosingScrollView?.contentView.bounds.origin
+        super.viewDidEndLiveResize()
+        guard let scrollView = enclosingScrollView, let origin, scrollView.contentView.bounds.origin != origin else { return }
+        scrollView.contentView.scroll(to: origin)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {

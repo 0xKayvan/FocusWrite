@@ -30,7 +30,6 @@ struct NoteStatisticsButton: View {
             .padding(16)
             .frame(minWidth: 240)
             .foregroundStyle(palette.ink)
-            .background(palette.paper)
             #if os(iOS)
             .presentationCompactAdaptation(.popover)
             #endif

@@ -33,7 +33,11 @@ struct SettingsView: View {
     #if os(macOS)
     let desktop: DesktopController
     #endif
-    @State private var selection = SettingsSection.theme
+    #if os(macOS)
+    @State private var selection: SettingsSection? = .theme
+    #else
+    @State private var selection: SettingsSection?
+    #endif
     #if os(iOS)
     @Environment(\.dismiss) private var dismiss
     #endif
@@ -41,47 +45,37 @@ struct SettingsView: View {
     private var palette: EditorPalette { preferences.theme.palette }
 
     var body: some View {
-        navigation
-            .foregroundStyle(palette.ink)
-            .background(palette.paper.ignoresSafeArea())
-            .tint(palette.accent)
-            .preferredColorScheme(preferences.theme.colorScheme)
-    }
-
-    @ViewBuilder private var navigation: some View {
-        #if os(macOS)
-        splitView
-            .frame(width: 620, height: 380)
-        #else
-        GeometryReader { geometry in
-            NavigationStack {
-                Group {
-                    if geometry.size.width < 500 {
-                        List(SettingsSection.allCases) { section in
-                            NavigationLink {
-                                page(for: section, showsTitle: false)
-                                    .navigationTitle(section.rawValue)
-                                    .navigationBarTitleDisplayMode(.inline)
-                                    .toolbar { doneButton }
-                                    .onAppear { selection = section }
-                            } label: {
-                                sectionLabel(section, selected: false)
-                            }
-                            .listRowBackground(palette.sidebar)
-                        }
-                        .listStyle(.insetGrouped)
-                        .scrollContentBackground(.hidden)
-                    } else {
-                        splitView
-                    }
-                }
-                .background(palette.paper)
-                .navigationTitle("Settings")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { doneButton }
+        NavigationSplitView {
+            List(SettingsSection.allCases, selection: $selection) { section in
+                Label { Text(section.rawValue) } icon: { Lucide.image(section.icon) }
+                    .tag(section)
+            }
+            .navigationTitle("Settings")
+            #if os(macOS)
+            .navigationSplitViewColumnWidth(170)
+            .toolbar(removing: .sidebarToggle)
+            #else
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { doneButton }
+            #endif
+        } detail: {
+            if let selection {
+                page(for: selection)
+                    .id(selection)
+                    .navigationTitle(selection.rawValue)
+                    #if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { doneButton }
+                    #endif
             }
         }
+        #if os(macOS)
+        .frame(width: 640, height: 420)
+        .containerBackground(palette.paper, for: .window)
         #endif
+        .foregroundStyle(palette.ink)
+        .tint(palette.accent)
+        .preferredColorScheme(preferences.theme.colorScheme)
     }
 
     #if os(iOS)
@@ -92,55 +86,9 @@ struct SettingsView: View {
     }
     #endif
 
-    private var splitView: some View {
-        HStack(spacing: 0) {
-            ScrollView {
-                VStack(spacing: 4) {
-                    ForEach(SettingsSection.allCases) { section in
-                        let isSelected = selection == section
-                        Button {
-                            selection = section
-                        } label: {
-                            sectionLabel(section, selected: isSelected)
-                                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                                .padding(.horizontal, 10)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: isSelected))
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    }
-                }
-                .padding(10)
-            }
-            .frame(width: 154)
-            .background(palette.sidebar)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Settings sections")
-
-            Rectangle().fill(palette.rule).frame(width: 1)
-            page(for: selection, showsTitle: true)
-                .id(selection)
-        }
-    }
-
-    private func sectionLabel(_ section: SettingsSection, selected: Bool) -> some View {
-        Label {
-            Text(section.rawValue)
-                .fontWeight(selected ? .semibold : .regular)
-        } icon: {
-            Lucide.image(section.icon)
-                .foregroundStyle(selected ? palette.accent : palette.secondary)
-        }
-    }
-
-    private func page(for section: SettingsSection, showsTitle: Bool) -> some View {
+    private func page(for section: SettingsSection) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if showsTitle {
-                    Text(section.rawValue)
-                        .font(.title2.weight(.semibold))
-                        .accessibilityAddTraits(.isHeader)
-                }
                 switch section {
                 case .theme: ThemeSettingsView(preferences: preferences)
                 case .fonts: FontSettingsView(preferences: preferences)
@@ -163,7 +111,7 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(palette.paper)
+        .background(palette.paper.ignoresSafeArea())
     }
 }
 
@@ -220,9 +168,9 @@ private struct ThemeSettingsView: View {
                     }
                 }
                 .frame(height: 47)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .clipShape(RoundedRectangle(cornerRadius: 7))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 4).strokeBorder(sample.rule)
+                    RoundedRectangle(cornerRadius: 7).strokeBorder(sample.rule)
                 }
                 .accessibilityHidden(true)
 
@@ -239,9 +187,9 @@ private struct ThemeSettingsView: View {
                 .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
             }
             .padding(6)
-            .background(palette.sidebar, in: RoundedRectangle(cornerRadius: 7))
+            .background(palette.sidebar, in: RoundedRectangle(cornerRadius: 12))
             .overlay {
-                RoundedRectangle(cornerRadius: 7)
+                RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(isSelected ? palette.accent : palette.rule, lineWidth: isSelected ? 1.5 : 1)
             }
         }
@@ -452,7 +400,6 @@ struct FontPicker: View {
         .padding(20)
         .foregroundStyle(preferences.theme.palette.ink)
         .tint(preferences.theme.palette.accent)
-        .background(preferences.theme.palette.paper)
         .preferredColorScheme(preferences.theme.colorScheme)
         #if os(macOS)
         .frame(width: 380, height: 460)

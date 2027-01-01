@@ -100,42 +100,7 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     func connectEditor(_ window: NSWindow) {
         editorWindow = window
-        alignWindowControls(in: window)
         hideInitialWindowIfNeeded()
-    }
-
-    /// An empty toolbar makes macOS center the window controls in the editor's header, as in other toolbar windows.
-    private func alignWindowControls(in window: NSWindow) {
-        guard window.toolbar == nil else { return }
-        let toolbar = NSToolbar(identifier: "editor")
-        toolbar.allowsUserCustomization = false
-        toolbar.isVisible = !window.styleMask.contains(.fullScreen)
-        window.toolbar = toolbar
-        window.toolbarStyle = .unified
-        window.titlebarSeparatorStyle = .none
-        cancelTitleBarInset(in: window)
-        // In full screen, the empty toolbar would cover the header.
-        let center = NotificationCenter.default
-        center.addObserver(self, selector: #selector(editorDidEnterFullScreen), name: NSWindow.didEnterFullScreenNotification, object: window)
-        center.addObserver(self, selector: #selector(editorDidExitFullScreen), name: NSWindow.didExitFullScreenNotification, object: window)
-    }
-
-    /// The editor draws its own header under the title bar. SwiftUI ignores clicks in that header
-    /// if the title bar's safe area is taller than the header.
-    private func cancelTitleBarInset(in window: NSWindow) {
-        window.contentView?.additionalSafeAreaInsets.top = window.contentLayoutRect.maxY - window.frame.height
-    }
-
-    @objc private func editorDidEnterFullScreen(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow else { return }
-        window.toolbar?.isVisible = false
-        window.contentView?.additionalSafeAreaInsets.top = 0
-    }
-
-    @objc private func editorDidExitFullScreen(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow else { return }
-        window.toolbar?.isVisible = true
-        cancelTitleBarInset(in: window)
     }
 
     /// Called from the menu commands, which exist even if a file launched the app without its main window.
@@ -419,7 +384,7 @@ private struct MiniEditorView: View {
         Group {
             if let note {
                 OutlinedWritingSurface(source: note.text, imageDirectory: store.directory, preferences: preferences,
-                                       usesInlineContents: false, showsContentsSheet: $showsContentsSheet,
+                                       showsContentsSheet: $showsContentsSheet,
                                        openNoteLink: openNoteLink, onShortcut: performShortcut) {
                     store.updateText($0, for: noteID)
                 }

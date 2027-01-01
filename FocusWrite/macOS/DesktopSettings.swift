@@ -92,7 +92,6 @@ private struct ShortcutRecordingSheet: View {
         }
         .padding(22)
         .frame(width: 350)
-        .background(palette.paper)
         .foregroundStyle(palette.ink)
         .background {
             ShortcutInputView { event in

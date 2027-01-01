@@ -111,7 +111,6 @@ struct NoteBrowserSections<Settings: View>: View {
             settings()
                 .padding(8)
         }
-        .background(palette.sidebar)
         .sheet(item: $tagIconCandidate) { tag in
             TagIconPicker(tag: tag, selected: store.customTagIcon(for: tag), palette: palette) { icon in
                 store.setTagIcon(icon, for: tag)
@@ -449,7 +448,6 @@ struct FolderNameEditor: View {
         #endif
         .foregroundStyle(palette.ink)
         .tint(palette.accent)
-        .background(palette.paper)
         .onAppear {
             name = folder?.name ?? ""
             focusesName = true

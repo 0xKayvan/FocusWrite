@@ -146,6 +146,16 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         return .line(location: characterIndexForGlyph(at: glyph), offset: y - line.minY)
     }
 
+    /// Keeps the line with `character` where it is relative to `top`, or nil if the line isn't between `top` and `bottom`.
+    func viewportAnchor(character: Int, top: CGFloat, bottom: CGFloat) -> ViewportAnchor? {
+        guard numberOfGlyphs > 0, let length = textStorage?.length, length > 0 else { return nil }
+        let location = min(character, length - 1)
+        guard !foldedCharacters.contains(location) else { return nil }
+        let line = lineFragmentRect(forGlyphAt: glyphIndexForCharacter(at: location), effectiveRange: nil)
+        guard line.maxY > top, line.minY < bottom else { return nil }
+        return .line(location: location, offset: top - line.minY)
+    }
+
     func viewportTop(for anchor: ViewportAnchor) -> CGFloat {
         switch anchor {
         case .offset(let y):

@@ -93,9 +93,6 @@ struct NoteFindBar: View {
         .font(.subheadline)
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
-        .background(alignment: .bottom) {
-            Rectangle().fill(palette.rule).frame(height: 1)
-        }
         .foregroundStyle(palette.ink)
     }
 
@@ -220,7 +217,6 @@ struct NoteLibrarySearchView: View {
         }
         .foregroundStyle(palette.ink)
         .tint(palette.accent)
-        .background(palette.paper)
         .accessibilityLabel(mode.rawValue)
         #if os(macOS)
         .frame(width: 450, height: 325)

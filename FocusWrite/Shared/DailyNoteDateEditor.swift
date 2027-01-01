@@ -69,7 +69,6 @@ struct DailyNoteDateEditor: View {
         #endif
         .foregroundStyle(palette.ink)
         .tint(palette.accent)
-        .background(palette.paper)
         .onAppear { focusesCalendar = true }
     }
 

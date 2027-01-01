@@ -20,6 +20,7 @@ struct WritingEditor: UIViewRepresentable {
     var openNoteLink: ((String, String?) -> Void)?
     var finder: NoteFindSession?
     var findMatch: NSRange?
+    var barInsets = VerticalInsets()
     var onShortcut: ((WritingShortcut) -> Bool)?
     let onChange: (String) -> Void
 
@@ -42,6 +43,7 @@ struct WritingEditor: UIViewRepresentable {
         view.onChange = onChange
         view.onShortcut = onShortcut
         view.openNoteLink = openNoteLink
+        view.barInsets = barInsets
         view.updateSource(source)
         view.configure(font: font, headingFont: headingFont, codeFont: codeFont, width: width, theme: theme,
                        dimsParagraphs: dimsParagraphs, typewriterMode: typewriterMode, writingDirection: writingDirection)
@@ -56,6 +58,21 @@ final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelega
     var onShortcut: ((WritingShortcut) -> Bool)?
     private var lastHeadingRequest: UUID?
     private var headingJumpPending = false
+
+    /// Only the top bar covers the text on iOS.
+    var barInsets = VerticalInsets() {
+        didSet {
+            guard barInsets.top != oldValue.top else { return }
+            let y = contentOffset.y + oldValue.top
+            contentInset.top = barInsets.top
+            verticalScrollIndicatorInsets.top = barInsets.top
+            setContentOffset(CGPoint(x: 0, y: y - barInsets.top), animated: false)
+            setNeedsLayout()
+        }
+    }
+
+    private var uncoveredMinY: CGFloat { contentOffset.y + barInsets.top }
+    private var uncoveredHeight: CGFloat { max(0, bounds.height - barInsets.top) }
     var slashMenu: SlashCommandMenu?
 
     private let placeholder = UILabel()
@@ -123,7 +140,7 @@ final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelega
         }
         markdownLayout.diagrams.onChange = { [weak self] in
             guard let self else { return }
-            let y = self.contentOffset.y - self.textContainerInset.top
+            let y = self.uncoveredMinY - self.textContainerInset.top
             self.preservedScrollAnchor = self.preservedScrollAnchor ?? self.markdownLayout.viewportAnchor(at: y)
             self.renderMarkdown(force: true)
             self.scheduleCaretScroll()
@@ -146,7 +163,7 @@ final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelega
         let layoutChanged = fontChanged || writingWidth != width || modeChanged || directionChanged
         let focusChanged = self.dimsParagraphs != dimsParagraphs
         if modeChanged {
-            textScrollOffsetOnExit = typewriterMode ? nil : contentOffset.y - textContainerInset.top
+            textScrollOffsetOnExit = typewriterMode ? nil : uncoveredMinY - textContainerInset.top
         }
         writingWidth = width
         self.writingDirection = writingDirection
@@ -224,7 +241,7 @@ final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelega
     func toggleHeadingFold(_ id: Int) {
         guard markedTextRange == nil else { return }
         let selection = markdownLayout.selectionOutsideFold(id, selection: selectedRange)
-        let y = contentOffset.y - textContainerInset.top
+        let y = uncoveredMinY - textContainerInset.top
         let anchor = preservedScrollAnchor ?? markdownLayout.viewportAnchor(at: y)
         guard markdownLayout.toggleHeadingFold(id) else { return }
         preservedScrollAnchor = anchor
@@ -240,7 +257,7 @@ final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelega
 
         let x = EditorLayout.horizontalInset(viewport: bounds.width, writingWidth: writingWidth)
         let y = EditorLayout.verticalInset(
-            viewport: bounds.height, lineHeight: appliedFont?.lineHeight ?? 20, typewriterMode: typewriterMode
+            viewport: uncoveredHeight, lineHeight: appliedFont?.lineHeight ?? 20, typewriterMode: typewriterMode
         )
         let insets = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
         if textContainerInset != insets {
@@ -513,7 +530,7 @@ final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelega
 
     private func toggleCheckbox(_ edit: MarkdownDocument.ShortcutEdit) {
         let viewport = contentOffset
-        let anchor = markdownLayout.viewportAnchor(at: viewport.y - textContainerInset.top)
+        let anchor = markdownLayout.viewportAnchor(at: uncoveredMinY - textContainerInset.top)
         applyShortcutEdit(edit)
         if selectedRange != edit.selection { selectedRange = edit.selection }
         caretScrollAnimator.stop()
@@ -628,12 +645,12 @@ final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelega
 
         guard let position = selectedTextRange?.end else { return }
         let caret = caretRect(for: position)
-        scrollVertically(to: caret.midY - bounds.height / 2, animated: animated)
+        scrollVertically(to: caret.midY - uncoveredHeight / 2, animated: animated)
     }
 
     private func scrollVertically(to y: CGFloat, animated: Bool = false) {
-        let limit = max(0, contentSize.height - bounds.height)
-        let target = min(limit, max(0, y))
+        let limit = max(-barInsets.top, contentSize.height - bounds.height)
+        let target = min(limit, max(-barInsets.top, y - barInsets.top))
         if animated, !UIAccessibility.isReduceMotionEnabled, !isDragging, !isDecelerating,
            abs(target - contentOffset.y) >= 1 {
             caretScrollAnimator.animate(from: contentOffset.y, to: target)

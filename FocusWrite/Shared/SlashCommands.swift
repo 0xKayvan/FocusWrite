@@ -170,6 +170,8 @@ struct NoteWritingSurface: View {
     var headingRequest: NoteHeadingRequest?
     var openNoteLink: ((String, String?) -> Void)?
     var finder: NoteFindSession?
+    /// Lets the text scroll behind the toolbar and other bars around the editor.
+    var scrollsUnderBars = false
     var onShortcut: ((WritingShortcut) -> Bool)?
     let onChange: (String) -> Void
 
@@ -180,10 +182,9 @@ struct NoteWritingSurface: View {
     private var activeFinder: NoteFindSession { finder ?? localFinder }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if activeFinder.isPresented {
-                NoteFindBar(finder: activeFinder, palette: preferences.theme.palette)
-            }
+        GeometryReader { geometry in
+            let safeArea = scrollsUnderBars ? geometry.safeAreaInsets : EdgeInsets()
+            let insets = VerticalInsets(top: safeArea.top, bottom: safeArea.bottom)
             WritingEditor(
                 source: source, imageDirectory: imageDirectory,
                 font: preferences.font, headingFont: preferences.headingFont, codeFont: preferences.codeFont,
@@ -191,14 +192,20 @@ struct NoteWritingSurface: View {
                 writingDirection: preferences.writingDirection,
                 dimsParagraphs: preferences.dimsParagraphs, typewriterMode: preferences.typewriterMode,
                 slashMenu: slashMenu, outline: outline, headingRequest: headingRequest, openNoteLink: openNoteLink,
-                finder: activeFinder, findMatch: activeFinder.match, onShortcut: performShortcut, onChange: onChange
+                finder: activeFinder, findMatch: activeFinder.match,
+                barInsets: insets, onShortcut: performShortcut, onChange: onChange
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .barFade(preferences.theme.palette.paper, insets: insets)
             .overlay(alignment: .topLeading) {
                 if slashMenu.query != nil {
                     SlashCommandPopover(menu: slashMenu, palette: preferences.theme.palette)
                 }
             }
+            .ignoresSafeArea(.container, edges: scrollsUnderBars ? VerticalInsets.edges : [])
+        }
+        .bar(edge: .top) {
+            if activeFinder.isPresented { NoteFindBar(finder: activeFinder, palette: preferences.theme.palette) }
         }
         .onChange(of: source) { _, _ in
             if activeFinder.isPresented { activeFinder.update(source: source) }
@@ -260,7 +267,7 @@ private struct SlashCommandPopover: View {
                                     .padding(.leading, 7)
                                     .background(
                                         selected ? palette.selected : .clear,
-                                        in: RoundedRectangle(cornerRadius: 5)
+                                        in: RoundedRectangle(cornerRadius: 9)
                                     )
                                     .contentShape(Rectangle())
                             }
@@ -277,9 +284,7 @@ private struct SlashCommandPopover: View {
                 }
             }
             .frame(width: width, height: height)
-            .background(palette.paper, in: RoundedRectangle(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(palette.rule) }
-            .shadow(color: .black.opacity(0.13), radius: 11, x: 0, y: 3)
+            .floatingSurface(palette)
             .position(x: x + width / 2, y: y + height / 2)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Markdown commands")

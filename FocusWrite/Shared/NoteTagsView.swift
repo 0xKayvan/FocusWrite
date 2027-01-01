@@ -44,10 +44,6 @@ struct NoteTagStrip: View {
         }
         .scrollIndicators(.hidden)
         .padding(.vertical, 5)
-        .background(palette.paper)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(palette.rule).frame(height: 1)
-        }
         .accessibilityLabel("Note Tags")
     }
 }
@@ -125,7 +121,6 @@ struct NoteTagEditor: View {
         #endif
         .foregroundStyle(palette.ink)
         .tint(palette.accent)
-        .background(palette.paper)
         .onAppear { focusesInput = true }
     }
 
@@ -225,7 +220,6 @@ struct TagIconPicker: View {
         #endif
         .foregroundStyle(palette.ink)
         .tint(palette.accent)
-        .background(palette.paper)
     }
 
     private func select(_ icon: String?) {

@@ -44,6 +44,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Shared/AppBundle.swift,
+				Shared/Bars.swift,
 				Shared/DailyNote.swift,
 				Shared/DailyNoteDateFormat.swift,
 				Shared/EditorAppearance.swift,

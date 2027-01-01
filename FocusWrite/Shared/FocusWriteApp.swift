@@ -19,7 +19,7 @@ struct FocusWriteApp: App {
                 .background { DesktopWindowAttachment(desktop: desktop).allowsHitTesting(false) }
         }
         .defaultSize(width: 1080, height: 720)
-        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unified)
         // Files open in mini editors, not in this window.
         .handlesExternalEvents(matching: [])
         .commands {

@@ -10,25 +10,26 @@ struct WorkspaceView: View {
 
     @State private var noteRemoval: NoteRemoval?
     @State private var noteActionError: String?
-    @State private var browserSheet: BrowserSheet?
-    @State private var browserPath: [BrowserPage] = []
-    @State private var showsContentsSheet = false
+    @State private var compactColumn = NavigationSplitViewColumn.detail
+    @State private var showsCompactContents = false
+    @State private var workspaceWidth: CGFloat = 0
+    @State private var opensLibraryInNarrowWindow = false
+    @State private var opensContentsInNarrowWindow = false
+    @State private var hasRoomForContents = false
+    @State private var outlines = NoteOutlines()
     @State private var finder = NoteFindSession()
     @State private var librarySearch: NoteLibrarySearchMode?
     @State private var pendingSearchResult: (Note, String?)?
     @State private var tagsCandidate: Note?
     @State private var today = DailyNoteDay()
-    @State private var pendingTagsCandidate: Note?
     @State private var dateCandidate: Note?
-    @State private var pendingDateCandidate: Note?
-    @State private var sidebarResize: SidebarResize?
-    @GestureState private var draggingSidebar: Sidebar?
     #if os(iOS)
     @State private var showsSettings = false
-    @State private var opensSettingsOnDismiss = false
+    #else
+    @State private var splitVisibility = NavigationSplitViewVisibility.all
+    @State private var columnProgress = SplitColumnCollapser.Progress()
     #endif
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -44,48 +45,6 @@ struct WorkspaceView: View {
 
     private var palette: EditorPalette { preferences.theme.palette }
     private var browserPalette: EditorPalette { preferences.theme.browserPalette }
-
-    private enum BrowserLayout {
-        case columns, noteList, sheet
-    }
-
-    private enum Sidebar: String {
-        case library = "Library"
-        case notes = "Notes"
-
-        var minimumWidth: CGFloat { self == .library ? 150 : 192 }
-    }
-
-    private struct SidebarWidths {
-        var library: CGFloat = 0
-        var notes: CGFloat = 0
-
-        subscript(sidebar: Sidebar) -> CGFloat {
-            get { sidebar == .library ? library : notes }
-            set {
-                switch sidebar {
-                case .library: library = newValue
-                case .notes: notes = newValue
-                }
-            }
-        }
-    }
-
-    private struct SidebarResize {
-        let sidebar: Sidebar
-        let startWidth: CGFloat
-        var widths: SidebarWidths
-        var isCollapsed = false
-    }
-
-    private enum BrowserSheet: String, Identifiable {
-        case library, navigation
-        var id: Self { self }
-    }
-
-    private enum BrowserPage: Hashable {
-        case notes
-    }
 
     private enum NoteRemoval {
         case moveToTrash(Note)
@@ -112,145 +71,106 @@ struct WorkspaceView: View {
         }
     }
 
-    private let minimumEditorWidth: CGFloat = 340
-    private let sidebarCollapseWidth: CGFloat = 20
-    private let noteHeaderSpacing: CGFloat = 4
     private let noteRowSpacing: CGFloat = 3
     private let dividerWidth: CGFloat = 1
-    private let headerHeight: CGFloat = 52
-    #if os(macOS)
-    private let windowControlsInset: CGFloat = 90
-    #endif
 
-    private func browserLayout(for width: CGFloat) -> BrowserLayout {
-        if compactNavigation || width < 610 { return .sheet }
-        return width >= 820 ? .columns : .noteList
-    }
-
-    private var toolSize: CGSize {
+    private var minimumRowHeight: CGFloat {
         #if os(macOS)
-        CGSize(width: 30, height: 28)
+        28
         #else
-        CGSize(width: 42, height: 44)
+        44
         #endif
-    }
-
-    private var resizeHandleWidth: CGFloat {
-        #if os(macOS)
-        10
-        #else
-        20
-        #endif
-    }
-
-    private var collapsedSidebar: Sidebar? {
-        guard let sidebarResize, sidebarResize.isCollapsed else { return nil }
-        return sidebarResize.sidebar
     }
 
     var body: some View {
-        noteActionAlerts(for: workspace, isActive: browserSheet == nil)
+        noteActionAlerts(for: workspace)
+    }
+
+    // MARK: - Columns
+
+    private var hasRoomForLibrary: Bool { workspaceWidth >= 820 }
+
+    /// Whether the window has room for the library, or the user opened it anyway.
+    private var allowsLibrary: Bool { hasRoomForLibrary || opensLibraryInNarrowWindow }
+
+    private var columnVisibility: Binding<NavigationSplitViewVisibility> {
+        Binding {
+            #if os(macOS)
+            // `SplitColumnCollapser` shows and hides the columns. This only follows it and the system's sidebar button.
+            return splitVisibility
+            #else
+            guard preferences.showsSidebar else { return .detailOnly }
+            return preferences.showsLibrarySidebar && allowsLibrary ? .all : .doubleColumn
+            #endif
+        } set: { visibility in
+            guard !compactNavigation else { return }
+            #if os(macOS)
+            let showsFirst = visibility == .all
+            // The system's sidebar button reports its click before anything moves. Accepting that here would update the whole
+            // workspace and start a second animation, so only the preference changes and the collapser moves the columns.
+            if columnProgress.isFirstOpen == showsFirst { splitVisibility = visibility }
+            if columnProgress.showsFirst == showsFirst { return }
+            #endif
+            preferences.showsSidebar = visibility != .detailOnly
+            guard visibility != .detailOnly else { return }
+            let opensLibrary = visibility != .doubleColumn
+            opensLibraryInNarrowWindow = opensLibrary && !hasRoomForLibrary
+            // A narrow window hides the library without changing the preference for wide ones.
+            if opensLibrary || hasRoomForLibrary { preferences.showsLibrarySidebar = opensLibrary }
+        }
+    }
+
+    private var hasEditableNote: Bool { store.scope != .trash && store.selectedNote != nil }
+
+    private var showsContents: Binding<Bool> {
+        Binding {
+            guard hasEditableNote else { return false }
+            if compactNavigation { return showsCompactContents }
+            return preferences.showsContents && (hasRoomForContents || opensContentsInNarrowWindow)
+        } set: { shows in
+            guard hasEditableNote else { return }
+            if compactNavigation {
+                showsCompactContents = shows
+                return
+            }
+            opensContentsInNarrowWindow = shows && !hasRoomForContents
+            if shows || hasRoomForContents { preferences.showsContents = shows }
+        }
     }
 
     private var workspace: some View {
-        GeometryReader { geometry in
-            let layout = browserLayout(for: geometry.size.width)
-            let notesEnabled = preferences.showsSidebar && layout != .sheet
-            let libraryEnabled = notesEnabled && preferences.showsLibrarySidebar && layout == .columns
-            let showsNotes = notesEnabled && collapsedSidebar != .notes
-            let showsLibrary = libraryEnabled && showsNotes && collapsedSidebar != .library
-            let libraryButtonSpace = toolSize.width + noteHeaderSpacing
-            let notesHeaderExtra = libraryEnabled ? 0 : libraryButtonSpace
-            let dividerSpace = dividerWidth * (libraryEnabled ? 2 : 1)
-            let sidebarBudget = geometry.size.width - minimumEditorWidth - dividerSpace
-            let widths = displayedSidebarWidths(budget: sidebarBudget, showsLibrary: libraryEnabled,
-                                                showsNotes: notesEnabled, notesHeaderExtra: notesHeaderExtra)
-            let notesWidth = widths.notes + (libraryEnabled && collapsedSidebar == .library ? libraryButtonSpace : 0)
-            let librarySpace = showsLibrary ? widths.library + dividerWidth : 0
-            let notesSpace = showsNotes ? notesWidth + dividerWidth : 0
-            let editorWidth = geometry.size.width - librarySpace - notesSpace
-            let usesInlineContents = layout != .sheet && editorWidth >= 580
-            ZStack(alignment: .leading) {
-                VStack(spacing: 0) {
-                    toolbar(layout: layout, showsNotes: showsNotes, usesInlineContents: usesInlineContents)
-                    if let id = store.selectedID, store.status(for: id) == .active {
-                        let tags = store.tags(for: id)
-                        if !tags.isEmpty {
-                            NoteTagStrip(tags: tags, store: store, palette: palette) { tag in browseTag(tag, layout: layout) }
-                        }
-                    }
-                    editor(usesInlineContents: usesInlineContents)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    statusBar
-                }
-                .background(palette.paper)
-                // Lay out the text at its final width while the sidebars slide.
-                .frame(width: editorWidth)
-                .transaction { $0.animation = nil }
-                .frame(maxWidth: .infinity)
-                .offset(x: (librarySpace + notesSpace) / 2)
-
-                HStack(spacing: 0) {
-                    if layout == .columns {
-                        sidebar(width: libraryEnabled ? widths.library : preferences.librarySidebarWidth, isVisible: showsLibrary) {
-                            libraryPane(browse: browse)
-                        }
-                    }
-                    if layout != .sheet {
-                        sidebar(width: notesEnabled ? notesWidth : preferences.noteListSidebarWidth + notesHeaderExtra,
-                                isVisible: showsNotes) {
-                            noteListPane(layout: layout, showsLibrary: showsLibrary)
-                        }
-                    }
-                }
+        NavigationSplitView(columnVisibility: columnVisibility, preferredCompactColumn: $compactColumn) {
+            libraryPane
+                .navigationSplitViewColumnWidth(min: 170, ideal: max(170, preferences.initialLibraryWidth), max: 340)
+        } content: {
+            noteListPane
+                .navigationSplitViewColumnWidth(min: 200, ideal: max(200, preferences.initialNoteListWidth), max: 420)
+        } detail: {
+            editorPane
+                .navigationSplitViewColumnWidth(min: 340, ideal: 640)
+        }
+        .navigationSplitViewStyle(.balanced)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { workspaceWidth = $0 }
+        .onChange(of: hasRoomForLibrary) { _, _ in opensLibraryInNarrowWindow = false }
+        .background {
+            ContentsRoomReader(preferences: preferences, width: workspaceWidth, allowsLibrary: allowsLibrary) { hasRoom in
+                hasRoomForContents = hasRoom
+                opensContentsInNarrowWindow = false
             }
-            .frame(width: geometry.size.width, alignment: .leading)
-            .clipped()
-            .overlay(alignment: .leading) {
-                ZStack(alignment: .leading) {
-                    // Keep the handle mounted until a drag finishes so reversing can reopen the sidebar.
-                    if libraryEnabled {
-                        sidebarResizeHandle(.library, widths: widths, extraWidth: 0, maximumWidth: sidebarBudget - widths.notes,
-                                            isVisible: showsLibrary)
-                            .offset(x: widths.library + (dividerWidth - resizeHandleWidth) / 2)
-                    }
-                    if notesEnabled {
-                        let edge = showsNotes ? librarySpace + notesSpace : widths.library + widths.notes + dividerSpace
-                        sidebarResizeHandle(.notes, widths: widths, extraWidth: notesHeaderExtra,
-                                            maximumWidth: sidebarBudget - widths.library, isVisible: showsNotes)
-                            .offset(x: edge - (resizeHandleWidth + dividerWidth) / 2)
-                    }
-                }
-            }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: preferences.showsSidebar)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: preferences.showsLibrarySidebar)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: collapsedSidebar)
-            .onChange(of: draggingSidebar) { _, sidebar in
-                if sidebar == nil { sidebarResize = nil }
-            }
-            .onChange(of: geometry.size.width) { _, _ in sidebarResize = nil }
         }
         .foregroundStyle(palette.ink)
         .tint(palette.accent)
         #if os(macOS)
-        .ignoresSafeArea(.container, edges: .top)
+        // The sidebar's glass takes its color from the window behind it.
+        .containerBackground(browserPalette.paper, for: .window)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             store.saveNow()
         }
-        #endif
-        .background(palette.paper.ignoresSafeArea())
-        #if os(macOS)
         .sheet(isPresented: $showsFontPicker) {
             FontPicker(preferences: preferences)
         }
-        #endif
-        .sheet(item: $browserSheet, onDismiss: browserDidDismiss) { sheet in
-            noteActionAlerts(for: browser(sheet))
-                .foregroundStyle(browserPalette.ink)
-                .tint(browserPalette.accent)
-                .preferredColorScheme(preferences.theme.browserColorScheme)
-        }
-        #if os(iOS)
+        #else
         .sheet(isPresented: $showsSettings) {
             SettingsView(preferences: preferences)
         }
@@ -267,6 +187,9 @@ struct WorkspaceView: View {
             }
         }
         .preferredColorScheme(preferences.theme.colorScheme)
+        #if os(macOS)
+        .background { SidebarButtonStyle(preferences: preferences, hasContrastingSidebars: hasContrastingSidebars, allowsLibrary: allowsLibrary) }
+        #endif
         .onChange(of: scenePhase) { _, phase in
             #if os(iOS)
             if phase == .active { store.purgeExpiredTrash() }
@@ -278,7 +201,7 @@ struct WorkspaceView: View {
             today = DailyNoteDay()
         }
         .onChange(of: store.selectedID) { _, _ in
-            showsContentsSheet = false
+            showsCompactContents = false
             if store.findRequest?.noteID != store.selectedID { finder.close(restoreFocus: false) }
         }
         .onChange(of: store.findRequest, initial: true) { _, request in
@@ -289,195 +212,73 @@ struct WorkspaceView: View {
         .onDisappear { store.saveNow() }
     }
 
-    private func displayedSidebarWidths(
-        budget: CGFloat, showsLibrary: Bool, showsNotes: Bool, notesHeaderExtra: CGFloat
-    ) -> SidebarWidths {
-        guard showsNotes else { return SidebarWidths() }
-        let preferred = sidebarResize?.widths ?? SidebarWidths(
-            library: preferences.librarySidebarWidth, notes: preferences.noteListSidebarWidth + notesHeaderExtra
-        )
-        let notesMinimum = Sidebar.notes.minimumWidth + notesHeaderExtra
-        let library = showsLibrary ? max(Sidebar.library.minimumWidth, min(preferred.library, budget - notesMinimum)) : 0
-        let notes = max(notesMinimum, min(preferred.notes, budget - library))
-        return SidebarWidths(library: library, notes: notes)
-    }
+    // MARK: - Library and notes
 
-    private func sidebarResizeHandle(
-        _ sidebar: Sidebar, widths: SidebarWidths, extraWidth: CGFloat, maximumWidth: CGFloat, isVisible: Bool
-    ) -> some View {
-        let width = widths[sidebar]
-        let minimum = sidebar.minimumWidth + extraWidth
-        let limits = minimum...max(minimum, maximumWidth)
-        return Color.clear
-            .frame(width: resizeHandleWidth)
-            .frame(maxHeight: .infinity)
-            .overlay {
-                if isVisible && draggingSidebar == sidebar {
-                    Rectangle().fill(browserPalette.accent).frame(width: dividerWidth)
-                }
-            }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
-                .updating($draggingSidebar) { _, dragging, _ in dragging = sidebar }
-                .onChanged { value in
-                    guard preferences.showsSidebar, sidebar != .library || preferences.showsLibrarySidebar else { return }
-                    let resize = sidebarResize ?? SidebarResize(sidebar: sidebar, startWidth: width, widths: widths)
-                    guard resize.sidebar == sidebar else { return }
-                    resizeSidebar(resize, translation: value.translation.width, limits: limits, extraWidth: extraWidth)
-                }
-                .onEnded { value in
-                    guard let resize = sidebarResize, resize.sidebar == sidebar else { return }
-                    resizeSidebar(resize, translation: value.translation.width, limits: limits, extraWidth: extraWidth, finished: true)
-                })
-            #if os(macOS)
-            .pointerStyle(.columnResize)
-            #endif
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(sidebar.rawValue) Sidebar Width")
-            .accessibilityValue("\(Int(width.rounded())) points")
-            .accessibilityAdjustableAction { direction in
-                let newWidth: CGFloat
-                switch direction {
-                case .increment: newWidth = min(limits.upperBound, width + 12)
-                case .decrement: newWidth = max(limits.lowerBound, width - 12)
-                @unknown default: return
-                }
-                if newWidth != width { saveSidebarWidth(newWidth - extraWidth, for: sidebar) }
-            }
-            .accessibilityHidden(!isVisible)
-            .allowsHitTesting(isVisible || draggingSidebar == sidebar)
-    }
-
-    private func resizeSidebar(
-        _ resize: SidebarResize, translation: CGFloat, limits: ClosedRange<CGFloat>, extraWidth: CGFloat, finished: Bool = false
-    ) {
-        let proposedWidth = resize.startWidth + translation
-        let isCollapsed = proposedWidth <= sidebarCollapseWidth
-        let width = min(limits.upperBound, max(limits.lowerBound, proposedWidth.rounded()))
-        if finished {
-            if isCollapsed {
-                switch resize.sidebar {
-                case .library: preferences.showsLibrarySidebar = false
-                case .notes: preferences.showsSidebar = false
-                }
-            } else if width != resize.startWidth {
-                saveSidebarWidth(width - extraWidth, for: resize.sidebar)
-            }
-            sidebarResize = nil
-        } else {
-            var resize = resize
-            resize.widths[resize.sidebar] = width
-            resize.isCollapsed = isCollapsed
-            sidebarResize = resize
-        }
-    }
-
-    private func saveSidebarWidth(_ width: CGFloat, for sidebar: Sidebar) {
-        switch sidebar {
-        case .library: preferences.librarySidebarWidth = width
-        case .notes: preferences.noteListSidebarWidth = width
-        }
-    }
-
-    private func sidebar<Content: View>(width: CGFloat, isVisible: Bool, @ViewBuilder content: () -> Content) -> some View {
-        let paneWidth = width + dividerWidth
-        return HStack(spacing: 0) {
-            content().frame(width: width)
-            Rectangle().fill(browserPalette.rule).frame(width: dividerWidth)
-        }
-        .foregroundStyle(browserPalette.ink)
-        .tint(browserPalette.accent)
-        .environment(\.colorScheme, preferences.theme.browserColorScheme ?? colorScheme)
-        .offset(x: isVisible ? 0 : -paneWidth)
-        .frame(width: isVisible ? paneWidth : 0, alignment: .leading)
-        .clipped()
-        .allowsHitTesting(isVisible)
-        .accessibilityHidden(!isVisible)
-    }
-
-    private func libraryPane(close: (() -> Void)? = nil, browse: @escaping (NoteScope) -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 4) {
-                paneTitle("Library")
-                Spacer(minLength: 0)
-                if let close {
-                    toolButton("Close Library", icon: "x", palette: browserPalette, action: close)
-                        .keyboardShortcut(.cancelAction)
-                } else {
-                    toolButton("Hide Library Sidebar", icon: "panel-left-close", palette: browserPalette) {
-                        preferences.showsLibrarySidebar = false
-                    }
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(height: toolSize.height)
-            .padding(.top, close == nil ? libraryTopPadding : 14)
-            libraryContent(browse: browse)
-        }
-        .background(browserPalette.sidebar)
-    }
-
-    private var libraryTopPadding: CGFloat {
-        #if os(macOS)
-        44
-        #else
-        14
-        #endif
-    }
-
-    private func libraryContent(browse: @escaping (NoteScope) -> Void) -> some View {
+    private var libraryPane: some View {
         NoteBrowserSections(store: store, palette: browserPalette, browse: browse, selectNewFolder: { id in
-            self.browse(.folder(id))
+            browse(.folder(id))
         }) {
             settingsButton
         }
+        .navigationTitle("Library")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .background {
+            // Glass over a light window can't be dark enough for Lamplight's sidebar.
+            if hasContrastingSidebars { browserPalette.sidebar.ignoresSafeArea() }
+        }
+        .modifier(BrowserColors(theme: preferences.theme))
     }
 
-    private func headerRule(_ palette: EditorPalette) -> some View {
-        Rectangle().fill(palette.rule).frame(height: dividerWidth)
-    }
+    /// Lamplight pairs a light editor with dark sidebars.
+    private var hasContrastingSidebars: Bool { preferences.theme.browserColorScheme != preferences.theme.colorScheme }
 
-    private func noteListPane(layout: BrowserLayout, showsLibrary: Bool) -> some View {
-        let heading = noteListHeading
-        return VStack(spacing: 0) {
-            HStack(spacing: noteHeaderSpacing) {
-                if !showsLibrary {
-                    toolButton(layout == .columns ? "Show Library Sidebar" : "Show Library",
-                               icon: "panel-left-open", palette: browserPalette) {
-                        if layout == .columns {
-                            preferences.showsLibrarySidebar = true
-                        } else {
-                            browserSheet = .library
-                        }
-                    }
-                }
-                paneTitle(heading.title, icon: heading.icon)
-                    .lineLimit(1)
-                    .help(store.scopeTitle)
-                Spacer(minLength: 0)
-                noteListOptions
-                noteListAction
-            }
-            #if os(macOS)
-            .padding(.leading, showsLibrary ? 12 : windowControlsInset)
-            #else
-            .padding(.leading, 12)
+    private var noteListPane: some View {
+        noteList
+            .navigationTitle(store.scopeTitle)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
             #endif
-            .padding(.trailing, 12)
-            .frame(height: headerHeight)
-            .overlay(alignment: .bottom) { headerRule(browserPalette) }
-            noteList
-        }
-        .background(browserPalette.paper)
+            #if os(macOS)
+            .bar(edge: .top) { noteListTitle }
+            .background {
+                if workspaceWidth > 0 {
+                    SidebarColumns(preferences: preferences, allowsLibrary: allowsLibrary, animates: !reduceMotion,
+                                   progress: columnProgress)
+                }
+            }
+            .toolbar(removing: .title)
+            #endif
+            .background(browserPalette.paper.ignoresSafeArea())
+            .modifier(BrowserColors(theme: preferences.theme))
+            .toolbar {
+                NoteListToolbar(preferences: preferences, isCompact: compactNavigation) {
+                    noteListOptions
+                    noteListAction
+                }
+            }
     }
 
-    private var noteListHeading: (title: String, icon: String?) {
-        switch store.scope {
-        case .folder: (store.scopeTitle, "folder-open")
-        case .tag(let tag): (tag.path, store.tagIcon(for: tag))
-        default: (store.scopeTitle, nil)
+    #if os(macOS)
+    private var noteListTitle: some View {
+        HStack(spacing: 6) {
+            switch store.scope {
+            case .folder: Lucide.image("folder-open").accessibilityHidden(true)
+            case .tag(let tag): Lucide.image(store.tagIcon(for: tag)).accessibilityHidden(true)
+            default: EmptyView()
+            }
+            Text(store.scopeTitle)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
         }
+        .font(.title3.weight(.semibold))
+        .help(store.scopeTitle)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18)
+        .padding(.bottom, 4)
     }
+    #endif
 
     private var noteList: some View {
         ScrollViewReader { proxy in
@@ -539,11 +340,11 @@ struct WorkspaceView: View {
         }
     }
 
-    private func noteActionAlerts(for content: some View, isActive: Bool = true) -> some View {
+    private func noteActionAlerts(for content: some View) -> some View {
         content
             .alert((noteRemoval?.title ?? "Delete Note") + "?", isPresented: Binding(
-                get: { isActive && noteRemoval != nil },
-                set: { if isActive, !$0 { noteRemoval = nil } }
+                get: { noteRemoval != nil },
+                set: { if !$0 { noteRemoval = nil } }
             ), presenting: noteRemoval) { removal in
                 Button(removal.title, role: .destructive) { confirmRemoval(removal) }
                 Button("Cancel", role: .cancel) {}
@@ -551,8 +352,8 @@ struct WorkspaceView: View {
                 removal.message
             }
             .alert("Couldn’t Update Note", isPresented: Binding(
-                get: { isActive && noteActionError != nil },
-                set: { if isActive, !$0 { noteActionError = nil } }
+                get: { noteActionError != nil },
+                set: { if !$0 { noteActionError = nil } }
             )) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -576,19 +377,6 @@ struct WorkspaceView: View {
         }
     }
 
-    private func paneTitle(_ title: String, icon: String? = nil) -> some View {
-        HStack(spacing: 6) {
-            if let icon {
-                Lucide.image(icon)
-                    .foregroundStyle(browserPalette.ink)
-                    .accessibilityHidden(true)
-            }
-            Text(title)
-                .font(.system(size: 15, weight: .semibold))
-                .accessibilityAddTraits(.isHeader)
-        }
-    }
-
     private var noteListOptions: some View {
         Menu {
             Toggle("Compact List", isOn: $preferences.compactNoteList)
@@ -601,22 +389,10 @@ struct WorkspaceView: View {
                 .pickerStyle(.inline)
             }
         } label: {
-            WorkspaceMenuIcon(name: "layout-list", size: toolSize, color: browserPalette.ink)
+            Lucide.label("Note List Options", "layout-list")
         }
-        #if os(macOS)
         .menuIndicator(.hidden)
-        .menuStyle(.borderlessButton)
-        #endif
-        .fixedSize()
         .help("Note List Options")
-        .accessibilityLabel("Note List Options")
-    }
-
-    private var newNoteButton: some View {
-        toolButton("New Note", icon: "notebook-pen", palette: browserPalette) {
-            store.createNote()
-            browserSheet = nil
-        }
     }
 
     private var dailyNoteTitle: String {
@@ -625,73 +401,27 @@ struct WorkspaceView: View {
 
     @ViewBuilder private var noteListAction: some View {
         if store.scope == .trash {
-            toolButton("Empty Trash", icon: "trash", palette: browserPalette) {
-                noteRemoval = .emptyTrash(store.visibleNotes.map(\.id))
-            }
-            .disabled(store.visibleNotes.isEmpty)
+            Button { noteRemoval = .emptyTrash(store.visibleNotes.map(\.id)) } label: { Lucide.label("Empty Trash", "trash") }
+                .disabled(store.visibleNotes.isEmpty)
+                .help("Empty Trash")
         } else if store.scope == .daily {
-            toolButton(dailyNoteTitle, icon: "calendar-plus", palette: browserPalette) {
+            Button {
                 store.openDailyNote()
-                browserSheet = nil
+                compactColumn = .detail
+            } label: {
+                Lucide.label(dailyNoteTitle, "calendar-plus")
             }
             .disabled(store.organizationLoadError != nil)
+            .help(dailyNoteTitle)
         } else {
-            newNoteButton
-        }
-    }
-
-    @ViewBuilder
-    private func browser(_ sheet: BrowserSheet) -> some View {
-        switch sheet {
-        case .library:
-            libraryPane(close: { browserSheet = nil }) { scope in
-                browse(scope)
-                browserSheet = nil
+            Button {
+                store.createNote()
+                compactColumn = .detail
+            } label: {
+                Lucide.label("New Note", "notebook-pen")
             }
-            #if os(macOS)
-            .frame(width: 310, height: 420)
-            #endif
-        case .navigation:
-            NavigationStack(path: $browserPath) {
-                libraryContent { scope in
-                    browse(scope)
-                    browserPath = [.notes]
-                }
-                .background(browserPalette.sidebar)
-                .navigationTitle("Library")
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        closeBrowserButton
-                    }
-                }
-                .navigationDestination(for: BrowserPage.self) { _ in
-                    noteList
-                        .background(browserPalette.paper)
-                        .navigationTitle(store.scopeTitle)
-                        #if os(iOS)
-                        .navigationBarTitleDisplayMode(.inline)
-                        #endif
-                        .toolbar {
-                            ToolbarItemGroup(placement: .primaryAction) {
-                                noteListOptions
-                                noteListAction
-                                closeBrowserButton
-                            }
-                        }
-                }
-            }
-            #if os(macOS)
-            .frame(width: 380, height: 430)
-            #endif
+            .help("New Note")
         }
-    }
-
-    private var closeBrowserButton: some View {
-        toolButton("Close Notes Browser", icon: "x", palette: browserPalette) { browserSheet = nil }
-            .keyboardShortcut(.cancelAction)
     }
 
     @ViewBuilder private func noteRow(_ note: Note) -> some View {
@@ -712,7 +442,7 @@ struct WorkspaceView: View {
             }
             #endif
             store.select(note.id)
-            browserSheet = nil
+            compactColumn = .detail
         } label: {
             noteRowLabel(note, tags: tags, folderPath: folderPath, isSelected: isSelected)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -896,54 +626,24 @@ struct WorkspaceView: View {
 
     private func browse(_ scope: NoteScope) {
         store.browse(scope, sort: preferences.noteListSort)
+        compactColumn = .content
     }
 
-    private func browseTag(_ tag: NoteTag, layout: BrowserLayout) {
+    private func browseTag(_ tag: NoteTag) {
         browse(.tag(tag))
-        if layout == .sheet { showCompactNoteList() }
-        else { preferences.showsSidebar = true }
-    }
-
-    private func showCompactNoteList() {
-        browserPath = [.notes]
-        browserSheet = .navigation
+        if !compactNavigation { preferences.showsSidebar = true }
     }
 
     private func editTags(_ note: Note) {
         guard store.status(for: note.id) == .active else { return }
-        if browserSheet != nil {
-            pendingTagsCandidate = note
-            browserSheet = nil
-            return
-        }
         tagsCandidate = note
     }
 
     private func changeDate(_ note: Note) {
-        if browserSheet != nil {
-            pendingDateCandidate = note
-            browserSheet = nil
-            return
-        }
         dateCandidate = note
     }
 
-    private func browserDidDismiss() {
-        if let pendingDateCandidate {
-            dateCandidate = pendingDateCandidate
-            self.pendingDateCandidate = nil
-        }
-        if let pendingTagsCandidate {
-            tagsCandidate = pendingTagsCandidate
-            self.pendingTagsCandidate = nil
-        }
-        #if os(iOS)
-        if opensSettingsOnDismiss {
-            opensSettingsOnDismiss = false
-            showsSettings = true
-        }
-        #endif
-    }
+    // MARK: - Editor
 
     private static let dayFormat = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()
 
@@ -952,87 +652,125 @@ struct WorkspaceView: View {
         return "\(date.formatted(Self.dayFormat)) · \(note.title)"
     }
 
-    private func toolbar(layout: BrowserLayout, showsNotes: Bool, usesInlineContents: Bool) -> some View {
-        let isCompact = layout == .sheet
-        return HStack(spacing: isCompact ? 3 : 6) {
-            if isCompact {
-                toolButton("Browse Notes", icon: "panel-left") { showCompactNoteList() }
-            } else {
-                toolButton(showsNotes ? "Hide Sidebars" : "Show Sidebars",
-                           icon: showsNotes ? "expand" : "shrink", isActive: !showsNotes) {
-                    if !showsNotes { preferences.showsLibrarySidebar = true }
-                    preferences.showsSidebar = !showsNotes
+    private var editorPane: some View {
+        editor
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .bar(edge: .bottom) { statusBar }
+            .bar(edge: .top) {
+                if let id = store.selectedID, store.status(for: id) == .active {
+                    let tags = store.tags(for: id)
+                    if !tags.isEmpty { NoteTagStrip(tags: tags, store: store, palette: palette, browse: browseTag) }
                 }
             }
-
-            if let note = store.selectedNote {
-                // Without room for both, keep the title. The status bar also shows the day.
-                ViewThatFits(in: .horizontal) {
-                    Text(headerTitle(for: note))
-                    Text(note.title)
-                }
-                .font(.system(size: 13, weight: .medium))
-                .lineLimit(1)
-                .foregroundStyle(palette.secondary)
-                .padding(.leading, 4)
-                .layoutPriority(1)
-            }
-
-            #if os(macOS)
-            Color.clear
-                .contentShape(Rectangle())
-                .gesture(WindowDragGesture())
-                .accessibilityHidden(true)
-            #else
-            Spacer(minLength: 0)
+            .background(palette.paper.ignoresSafeArea())
+            .navigationTitle(store.selectedNote.map(headerTitle) ?? store.scopeTitle)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
             #endif
+            .toolbar { editorToolbar }
+            .inspector(isPresented: showsContents) {
+                contentsPane
+                    .foregroundStyle(palette.ink)
+                    .tint(palette.accent)
+                    .inspectorColumnWidth(min: 180, ideal: 216, max: 320)
+                    #if os(macOS)
+                    .toolbar {
+                        if store.scope != .trash {
+                            if #available(macOS 26, *) {
+                                ToolbarSpacer(.flexible, placement: .primaryAction)
+                            }
+                            ToolbarItem(placement: .primaryAction) { contentsToggle }
+                        }
+                    }
+                    #endif
+            }
+    }
 
-            searchMenu
-            if store.scope != .trash {
-                widthMenu
-                if !isCompact {
-                    Rectangle()
-                        .fill(palette.rule)
-                        .frame(width: 1, height: 18)
-                        .padding(.horizontal, 3)
-                }
+    @ViewBuilder private var contentsPane: some View {
+        if let note = store.selectedNote {
+            let outline = outlines.outline(for: note.id)
+            HeadingContentsView(outline: outline, palette: palette, writingDirection: preferences.writingDirection,
+                                close: compactNavigation ? { showsCompactContents = false } : nil) { heading in
+                showsCompactContents = false
+                outline.jumpToHeading?(heading.location)
+            }
+        }
+    }
 
-                toolButton("Paragraph Focus", icon: "focus", isActive: preferences.dimsParagraphs) {
-                    preferences.dimsParagraphs.toggle()
-                }
-                toolButton("Typewriter Mode", isActive: preferences.typewriterMode, palette: palette) {
-                    preferences.typewriterMode.toggle()
-                } icon: {
-                    TypewriterIcon()
-                        .stroke(style: StrokeStyle(lineWidth: 1.15, lineCap: .round, lineJoin: .round))
-                        .frame(width: 17, height: 17)
-                }
-                let showsContents = usesInlineContents && preferences.showsContents
-                toolButton(showsContents ? "Hide Table of Contents" : "Show Table of Contents",
-                           icon: "panel-right", isActive: showsContents) {
-                    if usesInlineContents {
-                        preferences.showsContents.toggle()
-                    } else {
-                        showsContentsSheet = true
+    @ToolbarContentBuilder private var editorToolbar: some ToolbarContent {
+        if compactNavigation {
+            ToolbarItemGroup(placement: .primaryAction) {
+                searchMenu
+                if store.scope != .trash {
+                    contentsToggle
+                    Menu {
+                        focusToggle
+                        typewriterToggle
+                        widthPicker
+                    } label: {
+                        Lucide.label("More", "ellipsis")
                     }
                 }
-                .disabled(store.selectedNote == nil)
-                .keyboardShortcut(WritingShortcut.contents.keyboardShortcut)
+            }
+        } else {
+            if #available(macOS 26, iOS 26, *) {
+                ToolbarSpacer(.flexible, placement: .primaryAction)
+            }
+            if store.scope != .trash {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Menu { widthPicker } label: { Lucide.label("Writing Width", "ruler-dimension-line") }
+                        .menuIndicator(.hidden)
+                        .help("Writing Width")
+                        .accessibilityValue(preferences.width.rawValue)
+                    focusToggle
+                    typewriterToggle
+                    SidebarsButton(preferences: preferences)
+                }
+                separator
+            }
+            ToolbarItem(placement: .primaryAction) { searchMenu }
+            #if os(iOS)
+            if store.scope != .trash {
+                separator
+                ToolbarItem(placement: .primaryAction) { contentsToggle }
+            }
+            #endif
+        }
+    }
+
+    /// Gives the items on each side their own glass.
+    @ToolbarContentBuilder private var separator: some ToolbarContent {
+        if #available(macOS 26, iOS 26, *) {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
+    }
+
+    private var focusToggle: some View {
+        Toggle(isOn: $preferences.dimsParagraphs) { Lucide.label("Paragraph Focus", "focus") }
+            .help("Paragraph Focus")
+    }
+
+    private var typewriterToggle: some View {
+        Toggle(isOn: $preferences.typewriterMode) {
+            Label { Text("Typewriter Mode") } icon: { TypewriterIcon.image }
+        }
+        .help("Typewriter Mode")
+    }
+
+    private var contentsToggle: some View {
+        Toggle(isOn: showsContents) { Lucide.label("Table of Contents", "panel-right") }
+            .disabled(store.selectedNote == nil)
+            .keyboardShortcut(WritingShortcut.contents.keyboardShortcut)
+            .help("Table of Contents")
+    }
+
+    private var widthPicker: some View {
+        Picker("Writing Width", selection: $preferences.width) {
+            ForEach(WritingWidth.allCases) { width in
+                Text(width.rawValue).tag(width)
             }
         }
-        .frame(height: headerHeight)
-        #if os(macOS)
-        .padding(.leading, showsNotes ? 16 : windowControlsInset)
-        #else
-        .padding(.leading, isCompact ? 8 : 14)
-        #endif
-        .padding(.trailing, isCompact ? 8 : 15)
-        .overlay(alignment: .bottom) { headerRule(palette) }
-        #if os(macOS)
-        .background {
-            palette.paper.gesture(WindowDragGesture())
-        }
-        #endif
+        .pickerStyle(.inline)
     }
 
     private var searchMenu: some View {
@@ -1045,14 +783,9 @@ struct WorkspaceView: View {
             Button("Open Note by Title") { _ = performShortcut(.quickOpen) }
                 .keyboardShortcut(WritingShortcut.quickOpen.keyboardShortcut)
         } label: {
-            WorkspaceMenuIcon(name: "search-sparkles", size: toolSize, color: palette.ink)
+            Lucide.label("Search Notes", "search-sparkles")
         }
-        #if os(macOS)
         .menuIndicator(.hidden)
-        .menuStyle(.borderlessButton)
-        #endif
-        .fixedSize()
-        .accessibilityLabel("Search Notes")
         .help("Search Notes")
     }
 
@@ -1064,6 +797,7 @@ struct WorkspaceView: View {
             finder.update(source: note.text)
         case .searchNotes: librarySearch = .allNotes
         case .quickOpen: librarySearch = .titles
+        case .contents: showsContents.wrappedValue.toggle()
         default: return false
         }
         return true
@@ -1081,16 +815,7 @@ struct WorkspaceView: View {
         SettingsLink { settingsLabel }
         .buttonStyle(SurfaceButtonStyle(palette: browserPalette))
         #else
-        Button {
-            if browserSheet == nil {
-                showsSettings = true
-            } else {
-                opensSettingsOnDismiss = true
-                browserSheet = nil
-            }
-        } label: {
-            settingsLabel
-        }
+        Button { showsSettings = true } label: { settingsLabel }
         .buttonStyle(SurfaceButtonStyle(palette: browserPalette))
         #endif
     }
@@ -1098,46 +823,23 @@ struct WorkspaceView: View {
     private var settingsLabel: some View {
         Lucide.label("Settings", "settings")
             .font(.subheadline)
-            .frame(maxWidth: .infinity, minHeight: toolSize.height, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: minimumRowHeight, alignment: .leading)
             .padding(.horizontal, 8)
             .contentShape(Rectangle())
     }
 
-    private var widthMenu: some View {
-        Menu {
-            Picker("Writing Width", selection: $preferences.width) {
-                ForEach(WritingWidth.allCases) { width in
-                    Text(width.rawValue).tag(width)
-                }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            WorkspaceMenuIcon(name: "ruler-dimension-line", size: toolSize, color: palette.ink)
-        }
-        #if os(macOS)
-        .menuIndicator(.hidden)
-        .menuStyle(.borderlessButton)
-        #endif
-        .fixedSize()
-        .help("Writing Width")
-        .accessibilityLabel("Writing Width")
-        .accessibilityValue(preferences.width.rawValue)
-    }
-
-    @ViewBuilder
-    private func editor(usesInlineContents: Bool) -> some View {
+    @ViewBuilder private var editor: some View {
         if store.scope == .trash {
             trashDetail
         } else if let note = store.selectedNote {
-            OutlinedWritingSurface(
+            NoteWritingSurface(
                 source: note.text,
                 imageDirectory: store.directory,
                 preferences: preferences,
-                usesInlineContents: usesInlineContents,
-                showsContentsSheet: $showsContentsSheet,
+                outline: outlines.outline(for: note.id),
                 headingRequest: store.headingRequest.flatMap { $0.noteID == note.id ? $0 : nil },
                 openNoteLink: { file, heading in store.openNoteLink(file, heading: heading) },
-                finder: finder, onShortcut: performShortcut
+                finder: finder, scrollsUnderBars: true, onShortcut: performShortcut
             ) { text in
                 store.updateText(text, for: note.id)
             }
@@ -1248,49 +950,44 @@ struct WorkspaceView: View {
         .foregroundStyle(palette.secondary)
         .padding(.horizontal, 19)
         .frame(height: 32)
-        .overlay(alignment: .top) {
-            Rectangle().fill(palette.rule).frame(height: 1)
-        }
-    }
-
-    private func toolButton(
-        _ title: String, icon: String, isActive: Bool? = nil, palette: EditorPalette? = nil, action: @escaping () -> Void
-    ) -> some View {
-        toolButton(title, isActive: isActive, palette: palette ?? self.palette, action: action) {
-            Lucide.image(icon)
-        }
-    }
-
-    private func toolButton<Icon: View>(
-        _ title: String, isActive: Bool?, palette: EditorPalette, action: @escaping () -> Void, @ViewBuilder icon: () -> Icon
-    ) -> some View {
-        Button(action: action) {
-            icon()
-                .foregroundStyle(isActive == true ? palette.accent : palette.ink)
-                .frame(width: toolSize.width, height: toolSize.height)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: isActive == true))
-        .help(title)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isActive == true ? .isSelected : [])
     }
 }
 
-private struct WorkspaceMenuIcon: View {
-    let name: String
-    let size: CGSize
-    let color: Color
-    @Environment(\.self) private var environment
+private struct BrowserColors: ViewModifier {
+    let theme: EditorTheme
+    @Environment(\.colorScheme) private var colorScheme
 
-    var body: some View {
-        // Native menu labels can display the source pixels of a custom template image.
-        Lucide.image(name, tint: color.resolve(in: environment).cgColor)
-            .frame(width: size.width, height: size.height)
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(theme.browserPalette.ink)
+            .tint(theme.browserPalette.accent)
+            .environment(\.colorScheme, theme.browserColorScheme ?? colorScheme)
     }
 }
+
+/// Keeps the outline of the note on screen, so the editor and the table of contents share it.
+@MainActor
+private final class NoteOutlines {
+    private var current: (id: UUID, outline: HeadingOutline)?
+
+    func outline(for id: UUID) -> HeadingOutline {
+        if let current, current.id == id { return current.outline }
+        let outline = HeadingOutline()
+        current = (id, outline)
+        return outline
+    }
+}
+
 
 private struct TypewriterIcon: Shape {
+    static var image: Image {
+        Image(size: CGSize(width: 16, height: 16)) { context in
+            let path = TypewriterIcon().path(in: CGRect(x: 0, y: 0, width: 16, height: 16))
+            context.stroke(path, with: .color(.black), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
+        }
+        .renderingMode(.template)
+    }
+
     func path(in rect: CGRect) -> Path {
         let scale = min(rect.width, rect.height) / 18
         let transform = CGAffineTransform(scaleX: scale, y: scale)
@@ -1312,3 +1009,98 @@ private struct TypewriterIcon: Shape {
         return path.applying(transform)
     }
 }
+
+// MARK: - Sidebar visibility
+
+// These views read the sidebar preferences themselves. If the workspace read them, hiding the sidebars would update every
+// column and the toolbar before the animation could start.
+
+/// Reports whether the window has room for the table of contents beside the open sidebars.
+private struct ContentsRoomReader: View {
+    let preferences: EditorPreferences
+    let width: CGFloat
+    let allowsLibrary: Bool
+    let onChange: (Bool) -> Void
+
+    private var hasRoom: Bool {
+        guard preferences.showsSidebar else { return width >= 580 }
+        let library = preferences.showsLibrarySidebar && allowsLibrary ? preferences.librarySidebarWidth : 0
+        return width >= 580 + preferences.noteListSidebarWidth + library
+    }
+
+    var body: some View {
+        Color.clear.onChange(of: hasRoom, initial: true) { _, hasRoom in onChange(hasRoom) }
+    }
+}
+
+private struct SidebarsButton: View {
+    let preferences: EditorPreferences
+
+    var body: some View {
+        let title = preferences.showsSidebar ? "Hide Sidebars" : "Show Sidebars"
+        Button {
+            if !preferences.showsSidebar { preferences.showsLibrarySidebar = true }
+            preferences.showsSidebar.toggle()
+        } label: {
+            Lucide.label(title, preferences.showsSidebar ? "expand" : "shrink")
+        }
+        .help(title)
+    }
+}
+
+private struct NoteListToolbar<Items: View>: ToolbarContent {
+    let preferences: EditorPreferences
+    let isCompact: Bool
+    @ViewBuilder let items: Items
+
+    private var isHidden: Bool {
+        #if os(macOS)
+        !preferences.showsSidebar
+        #else
+        false
+        #endif
+    }
+
+    var body: some ToolbarContent {
+        if !isHidden {
+            if #available(macOS 26, iOS 26, *), !isCompact {
+                ToolbarSpacer(.flexible, placement: .primaryAction)
+            }
+            ToolbarItemGroup(placement: .primaryAction) { items }
+        }
+    }
+}
+
+#if os(macOS)
+private struct SidebarButtonStyle: View {
+    let preferences: EditorPreferences
+    let hasContrastingSidebars: Bool
+    let allowsLibrary: Bool
+
+    var body: some View {
+        // With the library closed, the button sits on light glass and is readable as it is.
+        let showsLibrary = preferences.showsSidebar && preferences.showsLibrarySidebar && allowsLibrary
+        SidebarButtonColor(isInverted: hasContrastingSidebars && showsLibrary)
+    }
+}
+
+private struct SidebarColumns: View {
+    let preferences: EditorPreferences
+    let allowsLibrary: Bool
+    let animates: Bool
+    let progress: SplitColumnCollapser.Progress
+
+    var body: some View {
+        SplitColumnCollapser(
+            columns: .init(showsFirst: preferences.showsSidebar && preferences.showsLibrarySidebar && allowsLibrary,
+                           showsSecond: preferences.showsSidebar),
+            savedWidths: .init(first: max(170, preferences.librarySidebarWidth), second: max(200, preferences.noteListSidebarWidth)),
+            animates: animates,
+            progress: progress
+        ) { widths in
+            if abs(preferences.librarySidebarWidth - widths.first) > 1 { preferences.librarySidebarWidth = widths.first }
+            if abs(preferences.noteListSidebarWidth - widths.second) > 1 { preferences.noteListSidebarWidth = widths.second }
+        }
+    }
+}
+#endif

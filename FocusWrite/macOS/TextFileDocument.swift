@@ -62,7 +62,7 @@ struct TextFileEditorView: View {
 
     var body: some View {
         OutlinedWritingSurface(source: content.text, imageDirectory: directory, preferences: preferences,
-                               usesInlineContents: false, showsContentsSheet: $showsContentsSheet,
+                               showsContentsSheet: $showsContentsSheet,
                                openNoteLink: openNoteLink, onChange: onChange)
             .miniEditorStyle(preferences.theme)
     }

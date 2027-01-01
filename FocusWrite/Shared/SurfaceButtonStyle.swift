@@ -8,7 +8,7 @@ struct SurfaceButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background {
-                RoundedRectangle(cornerRadius: 6)
+                RoundedRectangle(cornerRadius: 8)
                     .fill(isActive || configuration.isPressed ? palette.selected : .clear)
                     .padding(.vertical, -highlightVerticalOutset)
             }
