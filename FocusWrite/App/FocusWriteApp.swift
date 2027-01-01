@@ -35,7 +35,7 @@ struct FocusWriteApp: App {
         }
 
         Settings {
-            SettingsView(preferences: desktop.preferences, desktop: desktop)
+            SettingsView(preferences: desktop.preferences, desktop: desktop.settings)
         }
         #else
         WindowGroup { WorkspaceView(store: store, preferences: preferences) }

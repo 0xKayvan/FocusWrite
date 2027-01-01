@@ -1,28 +1,25 @@
 import SwiftUI
 
 struct NoteTagEditor: View {
-    let store: NotesStore
-    let note: Note
     let palette: EditorPalette
 
-    @State private var knownTags: [NoteTag] = []
-    @State private var input = ""
-    /// Chosen with the arrow keys, so Return adds it. Only hovering must not change what Return does.
-    @State private var highlighted: NoteTag?
+    @State private var model: NoteTagEditorViewModel
     @State private var hovered: NoteTag?
-    @State private var error: String?
     @FocusState private var focusesInput: Bool
     @Environment(\.dismiss) private var dismiss
 
-    private var tags: [NoteTag] { store.tags(for: note.id) }
+    init(store: NotesStore, note: Note, palette: EditorPalette) {
+        self.palette = palette
+        _model = State(initialValue: NoteTagEditorViewModel(store: store, note: note))
+    }
 
     var body: some View {
-        let suggestions = NoteTag.suggestions(for: input, in: knownTags.filter { !tags.contains($0) })
+        let suggestions = model.suggestions
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Tags").font(.headline).accessibilityAddTraits(.isHeader)
-                    Text(note.title)
+                    Text(model.note.title)
                         .font(.subheadline)
                         .foregroundStyle(palette.secondary)
                         .lineLimit(1)
@@ -46,19 +43,16 @@ struct NoteTagEditor: View {
             }
 
             HStack {
-                TextField("#work/projects", text: $input)
+                TextField("#work/projects", text: $model.input)
                     .accessibilityLabel("Tag Name")
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
                     .focused($focusesInput)
-                    .onSubmit {
-                        if let highlighted { add(highlighted) } else { addTag() }
-                    }
-                    .onKeyPress(.upArrow) { moveHighlight(by: -1, in: suggestions) }
-                    .onKeyPress(.downArrow) { moveHighlight(by: 1, in: suggestions) }
-                    .onChange(of: input) { _, _ in highlighted = nil }
-                Button("Add") { addTag() }
-                    .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .onSubmit(submit)
+                    .onKeyPress(.upArrow) { model.moveHighlight(by: -1) ? .handled : .ignored }
+                    .onKeyPress(.downArrow) { model.moveHighlight(by: 1) ? .handled : .ignored }
+                Button("Add", action: model.addInput)
+                    .disabled(!model.canAdd)
             }
             .overlay {
                 if !suggestions.isEmpty {
@@ -70,15 +64,15 @@ struct NoteTagEditor: View {
                 }
             }
             .zIndex(1)
-            Text(error ?? "Use / to create nested tags.")
+            Text(model.error ?? "Use / to create nested tags.")
                 .font(.subheadline)
                 .foregroundStyle(palette.secondary)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 7) {
-                    ForEach(tags) { tag in
-                        RemovableTagPill(tag: tag, palette: palette, icon: store.tagIcon(for: tag)) {
-                            save(tags.filter { $0 != tag })
+                    ForEach(model.tags) { tag in
+                        RemovableTagPill(tag: tag, palette: palette, icon: model.icon(for: tag)) {
+                            model.remove(tag)
                         }
                     }
                 }
@@ -92,7 +86,7 @@ struct NoteTagEditor: View {
         .foregroundStyle(palette.ink)
         .tint(palette.accent)
         .onAppear {
-            knownTags = store.tagTree.flatMap(\.allTags)
+            model.loadSuggestions()
             focusesInput = true
         }
     }
@@ -102,8 +96,8 @@ struct NoteTagEditor: View {
             ForEach(suggestions) { tag in
                 Button { add(tag) } label: {
                     HStack(spacing: 8) {
-                        Lucide.image(store.tagIcon(for: tag), size: 13)
-                            .foregroundStyle(store.iconColor(for: tag).map { Color(palette.iconColor($0)) } ?? palette.secondary)
+                        Lucide.image(model.icon(for: tag), size: 13)
+                            .foregroundStyle(model.iconColor(for: tag).map { Color(palette.iconColor($0)) } ?? palette.secondary)
                         Text(tag.path).lineLimit(1)
                         Spacer(minLength: 0)
                     }
@@ -115,53 +109,24 @@ struct NoteTagEditor: View {
                     #endif
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: highlighted == tag || hovered == tag))
+                .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: model.highlighted == tag || hovered == tag))
                 .onHover { if $0 { hovered = tag } else if hovered == tag { hovered = nil } }
                 .accessibilityLabel("Add \(tag.label)")
-                .accessibilityAddTraits(highlighted == tag ? .isSelected : [])
+                .accessibilityAddTraits(model.highlighted == tag ? .isSelected : [])
             }
         }
         .padding(5)
         .floatingSurface(palette)
     }
 
-    private func moveHighlight(by offset: Int, in suggestions: [NoteTag]) -> KeyPress.Result {
-        guard !suggestions.isEmpty else { return .ignored }
-        guard let highlighted, let index = suggestions.firstIndex(of: highlighted) else {
-            highlighted = offset > 0 ? suggestions.first : suggestions.last
-            return .handled
-        }
-        // Moving past either end goes back to what was typed.
-        let next = index + offset
-        self.highlighted = suggestions.indices.contains(next) ? suggestions[next] : nil
-        return .handled
+    private func submit() {
+        let addsSuggestion = model.highlighted != nil
+        model.submit()
+        if addsSuggestion { focusesInput = true }
     }
 
     private func add(_ tag: NoteTag) {
-        input = tag.path
-        addTag()
-        highlighted = nil
+        model.add(tag)
         focusesInput = true
-    }
-
-    private func addTag() {
-        guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        guard let tag = NoteTag(input) else {
-            error = "Enter a tag name for each level."
-            return
-        }
-        if save(tags.contains(tag) ? tags : tags + [tag]) { input = "" }
-    }
-
-    @discardableResult
-    private func save(_ tags: [NoteTag]) -> Bool {
-        do {
-            try store.setTags(tags, for: note.id)
-            error = nil
-            return true
-        } catch {
-            self.error = error.localizedDescription
-            return false
-        }
     }
 }

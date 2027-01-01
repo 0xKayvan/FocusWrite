@@ -2,7 +2,6 @@
 import AppKit
 import Carbon.HIToolbox
 import Observation
-import ServiceManagement
 import SwiftUI
 
 @MainActor
@@ -10,29 +9,8 @@ import SwiftUI
 final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let store: NotesStore
     let preferences: EditorPreferences
+    let settings: DesktopSettingsViewModel
 
-    var hidesDockIcon: Bool {
-        didSet {
-            defaults.set(hidesDockIcon, forKey: "hidesDockIcon")
-            if hasLaunched { updateDockIcon() }
-        }
-    }
-    var hidesMenuBarIcon: Bool {
-        didSet {
-            defaults.set(hidesMenuBarIcon, forKey: "hidesMenuBarIcon")
-            if hasLaunched { updateStatusItem() }
-        }
-    }
-
-    private(set) var loginStatus: SMAppService.Status = .notRegistered
-    private(set) var loginError: String?
-    private(set) var unavailableShortcuts: Set<DesktopAction> = []
-    private var shortcuts: [DesktopAction: DesktopShortcut]
-    @ObservationIgnored var shortcutInput: ((DesktopShortcut) -> Void)?
-
-    private let defaults: UserDefaults
-    private let globalShortcuts = GlobalShortcuts()
-    private let loginService = SMAppService.mainApp
     private var hasLaunched = false
     private static let miniWindowSize = NSSize(width: 540, height: 380)
     private var shouldHideInitialWindow = false
@@ -47,16 +25,9 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     init(defaults: UserDefaults, notesDirectory: URL? = nil) {
-        self.defaults = defaults
         store = NotesStore(directory: notesDirectory, defaults: defaults)
         preferences = EditorPreferences(defaults: defaults)
-        hidesDockIcon = defaults.bool(forKey: "hidesDockIcon")
-        hidesMenuBarIcon = defaults.bool(forKey: "hidesMenuBarIcon")
-        shortcuts = Dictionary(uniqueKeysWithValues: DesktopAction.allCases.map { action in
-            let shortcut = defaults.data(forKey: "globalShortcut.\(action)")
-                .flatMap { try? JSONDecoder().decode(DesktopShortcut.self, from: $0) } ?? action.defaultShortcut
-            return (action, shortcut)
-        })
+        settings = DesktopSettingsViewModel(defaults: defaults)
         super.init()
     }
 
@@ -68,11 +39,10 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
         hideInitialWindowIfNeeded()
         updateDockIcon()
         updateStatusItem()
-        loginStatus = loginService.status
-        globalShortcuts.onAction = { [weak self] action in self?.run(action) }
-        for action in DesktopAction.allCases where !globalShortcuts.register(shortcut(for: action), for: action) {
-            unavailableShortcuts.insert(action)
-        }
+        settings.onDockIconChange = { [weak self] in self?.updateDockIcon() }
+        settings.onMenuBarIconChange = { [weak self] in self?.updateStatusItem() }
+        settings.updateLoginStatus()
+        settings.startShortcuts { [weak self] action in self?.run(action) }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -81,7 +51,7 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        loginStatus = loginService.status
+        settings.updateLoginStatus()
         store.purgeExpiredTrash()
         for case let document as TextFileDocument in NSDocumentController.shared.documents { document.reloadIfChanged() }
     }
@@ -95,7 +65,7 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     func applicationWillTerminate(_ notification: Notification) {
         store.saveNow()
-        globalShortcuts.stop()
+        settings.stopShortcuts()
     }
 
     func connectEditor(_ window: NSWindow) {
@@ -107,36 +77,6 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
     func connectWindowActions(openEditor: @escaping () -> Void, openSettings: @escaping () -> Void) {
         openEditorWindow = openEditor
         openSettingsWindow = openSettings
-    }
-
-    func shortcut(for action: DesktopAction) -> DesktopShortcut {
-        shortcuts[action] ?? action.defaultShortcut
-    }
-
-    func setShortcut(_ shortcut: DesktopShortcut, for action: DesktopAction) -> String? {
-        if let other = DesktopAction.allCases.first(where: { $0 != action && self.shortcut(for: $0).matches(shortcut) }) {
-            return "This shortcut is already assigned to \(other.rawValue)."
-        }
-        guard globalShortcuts.register(shortcut, for: action) else {
-            return "macOS couldn’t register this shortcut. Choose another combination."
-        }
-        shortcuts[action] = shortcut
-        defaults.set(try? JSONEncoder().encode(shortcut), forKey: "globalShortcut.\(action)")
-        unavailableShortcuts.remove(action)
-        return nil
-    }
-
-    var opensAtLogin: Bool { loginStatus == .enabled || loginStatus == .requiresApproval }
-
-    func setOpensAtLogin(_ enabled: Bool) {
-        loginError = nil
-        do {
-            if enabled { try loginService.register() }
-            else { try loginService.unregister() }
-        } catch {
-            loginError = error.localizedDescription
-        }
-        loginStatus = loginService.status
     }
 
     func showMiniEditor(for id: UUID) {
@@ -246,10 +186,6 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     private func run(_ action: DesktopAction) {
-        if let shortcutInput {
-            shortcutInput(shortcut(for: action))
-            return
-        }
         switch action {
         case .openEditor: showEditor()
         case .newMiniNote: newMiniNote()
@@ -263,12 +199,12 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     private func updateDockIcon() {
-        let policy: NSApplication.ActivationPolicy = hidesDockIcon ? .accessory : .regular
+        let policy: NSApplication.ActivationPolicy = settings.hidesDockIcon ? .accessory : .regular
         if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
     }
 
     private func updateStatusItem() {
-        if hidesMenuBarIcon {
+        if settings.hidesMenuBarIcon {
             if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
             statusItem = nil
             return

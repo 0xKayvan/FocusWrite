@@ -237,7 +237,7 @@ struct WorkspaceView: View {
             DailyNoteDateEditor(store: store, note: note, palette: palette)
         }
         .sheet(item: $librarySearch, onDismiss: openPendingSearchResult) { mode in
-            NoteLibrarySearchView(notes: store.activeNotes, mode: mode, palette: palette) { note, query in
+            NoteLibrarySearchView(store: store, mode: mode, palette: palette) { note, query in
                 pendingSearchResult = (note, query)
             }
             .closesOnOutsideClick()

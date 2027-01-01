@@ -25,7 +25,7 @@ struct MiniEditorView: View {
         }
         .miniEditorStyle(preferences.theme)
         .sheet(item: $librarySearch) { mode in
-            NoteLibrarySearchView(notes: store.activeNotes, mode: mode, palette: preferences.theme.palette) { note, query in
+            NoteLibrarySearchView(store: store, mode: mode, palette: preferences.theme.palette) { note, query in
                 DispatchQueue.main.async { openSearchResult(note, query) }
             }
             .closesOnOutsideClick()

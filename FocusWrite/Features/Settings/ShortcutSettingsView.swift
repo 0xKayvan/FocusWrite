@@ -3,7 +3,7 @@ import SwiftUI
 struct ShortcutSettingsView: View {
     let palette: EditorPalette
     #if os(macOS)
-    let desktop: DesktopController
+    let desktop: DesktopSettingsViewModel
     #endif
 
     private let up = KeyboardShortcut(.upArrow, modifiers: [])
@@ -15,7 +15,7 @@ struct ShortcutSettingsView: View {
         VStack(alignment: .leading, spacing: 20) {
             #if os(macOS)
             group("Global") {
-                DesktopShortcutSettingsView(desktop: desktop)
+                DesktopShortcutSettingsView(desktop: desktop, palette: palette)
             }
             #endif
 

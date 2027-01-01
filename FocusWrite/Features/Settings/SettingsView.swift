@@ -3,7 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     let preferences: EditorPreferences
     #if os(macOS)
-    let desktop: DesktopController
+    let desktop: DesktopSettingsViewModel
     #endif
     #if os(macOS)
     @State private var selection: SettingsSection? = .theme
@@ -67,7 +67,7 @@ struct SettingsView: View {
                 case .writing: WritingSettingsView(preferences: preferences)
                 case .focus: FocusSettingsView(preferences: preferences)
                 #if os(macOS)
-                case .general: DesktopGeneralSettingsView(desktop: desktop)
+                case .general: DesktopGeneralSettingsView(desktop: desktop, palette: palette)
                 #endif
                 case .shortcuts:
                     #if os(macOS)

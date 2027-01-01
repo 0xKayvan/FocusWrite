@@ -1,12 +1,10 @@
 #if os(macOS)
-import AppKit
 import SwiftUI
 
 struct DesktopShortcutSettingsView: View {
-    let desktop: DesktopController
+    let desktop: DesktopSettingsViewModel
+    let palette: EditorPalette
     @State private var recording: DesktopAction?
-
-    private var palette: EditorPalette { desktop.preferences.theme.palette }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -32,7 +30,7 @@ struct DesktopShortcutSettingsView: View {
             }
         }
         .sheet(item: $recording) { action in
-            ShortcutRecordingSheet(desktop: desktop, action: action)
+            ShortcutRecordingSheet(desktop: desktop, action: action, palette: palette)
         }
     }
 }

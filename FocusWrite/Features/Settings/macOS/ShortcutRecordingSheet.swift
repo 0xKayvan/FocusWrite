@@ -4,12 +4,11 @@ import Carbon.HIToolbox
 import SwiftUI
 
 struct ShortcutRecordingSheet: View {
-    let desktop: DesktopController
+    let desktop: DesktopSettingsViewModel
     let action: DesktopAction
+    let palette: EditorPalette
     @Environment(\.dismiss) private var dismiss
     @State private var error: String?
-
-    private var palette: EditorPalette { desktop.preferences.theme.palette }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

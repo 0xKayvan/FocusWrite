@@ -1,32 +1,34 @@
 import SwiftUI
 
 struct NoteLibrarySearchView: View {
-    let notes: [Note]
-    let mode: NoteLibrarySearchMode
     let palette: EditorPalette
     let select: (Note, String?) -> Void
 
-    @State private var query = ""
-    @State private var selectedIndex = 0
+    @State private var model: NoteLibrarySearchViewModel
     @FocusState private var focusesQuery: Bool
     @Environment(\.dismiss) private var dismiss
 
+    /// `select` gets the chosen note, and what to look for in it.
+    init(store: NotesStore, mode: NoteLibrarySearchMode, palette: EditorPalette, select: @escaping (Note, String?) -> Void) {
+        self.palette = palette
+        self.select = select
+        _model = State(initialValue: NoteLibrarySearchViewModel(store: store, mode: mode))
+    }
+
     var body: some View {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let results = mode.results(in: notes, matching: term)
+        let results = model.results
+        let selectedIndex = model.selectedIndex
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Lucide.image("search").foregroundStyle(palette.secondary)
-                TextField(mode.rawValue, text: $query)
+                TextField(model.mode.rawValue, text: $model.query)
                     .textFieldStyle(.plain)
                     .focused($focusesQuery)
                     .onSubmit {
-                        if let result = results.indices.contains(selectedIndex) ? results[selectedIndex] : results.first {
-                            open(result, term: term)
-                        }
+                        if let result = model.selectedResult { open(result) }
                     }
-                    .onKeyPress(.upArrow) { moveSelection(by: -1, count: results.count) }
-                    .onKeyPress(.downArrow) { moveSelection(by: 1, count: results.count) }
+                    .onKeyPress(.upArrow) { model.moveSelection(by: -1) ? .handled : .ignored }
+                    .onKeyPress(.downArrow) { model.moveSelection(by: 1) ? .handled : .ignored }
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
@@ -34,7 +36,7 @@ struct NoteLibrarySearchView: View {
             .padding(.top, 14)
             Rectangle().fill(palette.rule).frame(height: 1)
             if results.isEmpty {
-                Text(notes.isEmpty ? "No notes yet" : "No matching notes")
+                Text(model.emptyMessage)
                     .foregroundStyle(palette.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -44,7 +46,7 @@ struct NoteLibrarySearchView: View {
                             ForEach(results) { result in
                                 let isSelected = results.indices.contains(selectedIndex) && result.id == results[selectedIndex].id
                                 Button {
-                                    open(result, term: term)
+                                    open(result)
                                 } label: {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(result.title).font(.body.weight(.medium)).lineLimit(1)
@@ -73,22 +75,15 @@ struct NoteLibrarySearchView: View {
         }
         .foregroundStyle(palette.ink)
         .tint(palette.accent)
-        .accessibilityLabel(mode.rawValue)
+        .accessibilityLabel(model.mode.rawValue)
         #if os(macOS)
         .frame(width: 450, height: 325)
         #endif
         .onAppear { focusesQuery = true }
-        .onChange(of: query) { _, _ in selectedIndex = 0 }
     }
 
-    private func moveSelection(by step: Int, count: Int) -> KeyPress.Result {
-        guard count > 0 else { return .ignored }
-        selectedIndex = min(max(selectedIndex + step, 0), count - 1)
-        return .handled
-    }
-
-    private func open(_ result: NoteLibrarySearchMode.Result, term: String) {
-        select(result.note, result.excerpt != nil ? term : nil)
+    private func open(_ result: NoteLibrarySearchMode.Result) {
+        select(result.note, model.queryInNote(for: result))
         dismiss()
     }
 }

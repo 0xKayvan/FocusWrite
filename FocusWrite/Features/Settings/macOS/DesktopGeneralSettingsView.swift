@@ -1,12 +1,9 @@
 #if os(macOS)
-import AppKit
-import ServiceManagement
 import SwiftUI
 
 struct DesktopGeneralSettingsView: View {
-    @Bindable var desktop: DesktopController
-
-    private var palette: EditorPalette { desktop.preferences.theme.palette }
+    @Bindable var desktop: DesktopSettingsViewModel
+    let palette: EditorPalette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -19,7 +16,7 @@ struct DesktopGeneralSettingsView: View {
             if desktop.loginStatus == .requiresApproval {
                 Text("Allow FocusWrite in Login Items to finish enabling Launch at Login.")
                     .foregroundStyle(palette.secondary)
-                Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+                Button("Open Login Items…") { desktop.openLoginItems() }
             }
             if let error = desktop.loginError {
                 Text(error).foregroundStyle(palette.secondary)

@@ -1,35 +1,38 @@
 import SwiftUI
 
 struct FontPicker: View {
-    @Bindable var preferences: EditorPreferences
-    var role: WritingFontRole = .body
-    @Environment(\.dismiss) private var dismiss
-    @State private var search = ""
-    @FocusState private var searchFocused: Bool
+    let preferences: EditorPreferences
 
-    private let families = EditorPreferences.availableFontFamilies
+    @State private var model: FontPickerViewModel
+    @FocusState private var searchFocused: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    init(preferences: EditorPreferences, role: WritingFontRole = .body) {
+        self.preferences = preferences
+        _model = State(initialValue: FontPickerViewModel(preferences: preferences, role: role))
+    }
 
     var body: some View {
-        let selectedFamily = preferences.family(for: role)
-        let weights = EditorFontWeight.choices(for: selectedFamily)
-        let weightID = preferences.weightID(for: role)
+        let selectedFamily = model.family
+        let weights = model.weights
+        let weightID = model.weightID
         let selectedPreview = weights.first { $0.id == weightID }.map { EditorFonts.resize($0.font, to: 14) }
-        let size = preferences.size(for: role)
+        let size = model.size
         VStack(alignment: .leading, spacing: 12) {
-            Text(role.pickerTitle)
+            Text(model.role.pickerTitle)
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
 
-            TextField("Search fonts", text: $search)
+            TextField("Search fonts", text: $model.search)
                 .textFieldStyle(.roundedBorder)
                 .focused($searchFocused)
 
             ScrollViewReader { proxy in
-                List(families.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }, id: \.self) { family in
+                List(model.families, id: \.self) { family in
                     let isSelected = selectedFamily == family
                     let preview = (isSelected ? selectedPreview : nil) ?? EditorPreferences.font(for: family, size: 14)
                     Button {
-                        preferences.setFamily(family, for: role)
+                        model.family = family
                     } label: {
                         HStack {
                             Text(family)
@@ -58,13 +61,7 @@ struct FontPicker: View {
             }
 
             if weights.count > 1 {
-                Picker("Weight", selection: Binding(
-                    get: {
-                        let id = preferences.weightID(for: role)
-                        return weights.contains { $0.id == id } ? id : nil
-                    },
-                    set: { preferences.setWeightID($0, for: role) }
-                )) {
+                Picker("Weight", selection: $model.weightID) {
                     Text("Default").tag(nil as String?)
                     ForEach(weights) { weight in
                         Text(weight.title).tag(Optional(weight.id))
@@ -74,11 +71,8 @@ struct FontPicker: View {
             }
 
             HStack {
-                Stepper(onIncrement: {
-                    preferences.setSize(preferences.size(for: role) + 1, for: role)
-                }, onDecrement: size > role.minimumSize ? {
-                    preferences.setSize(preferences.size(for: role) - 1, for: role)
-                } : nil) {
+                Stepper(onIncrement: { model.changeSize(by: 1) },
+                        onDecrement: model.canDecreaseSize ? { model.changeSize(by: -1) } : nil) {
                     Text("Size \(size, format: .number.precision(.fractionLength(0...2))) pt")
                         .monospacedDigit()
                 }
