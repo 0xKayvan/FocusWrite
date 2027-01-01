@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct FolderNoteDrop: ViewModifier {
-    let store: NotesStore
+    let model: LibraryViewModel
     let folderID: UUID?
     let palette: EditorPalette
     @State private var isTargeted = false
@@ -9,13 +9,9 @@ struct FolderNoteDrop: ViewModifier {
     func body(content: Content) -> some View {
         content
             .dropDestination(for: DraggedNote.self) { notes, _ in
-                var moved = false
-                for note in notes {
-                    if store.moveNote(note.id, to: folderID) { moved = true }
-                }
-                return moved
+                model.move(notes, to: folderID)
             } isTargeted: {
-                isTargeted = $0 && store.organizationLoadError == nil
+                isTargeted = $0 && model.canOrganize
             }
             .overlay {
                 if isTargeted {

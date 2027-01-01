@@ -3,23 +3,19 @@ import SwiftUI
 struct FolderBranchRow: View {
     let folder: NoteFolder
     let folders: [UUID?: [NoteFolder]]
-    let store: NotesStore
+    let model: LibraryViewModel
     let palette: EditorPalette
     var indentation: CGFloat = 0
-    let browse: (NoteScope) -> Void
-    let create: (NoteFolder) -> Void
-    let rename: (NoteFolder) -> Void
-    let remove: (NoteFolder) -> Void
     @State private var isExpanded = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var selected: Bool { store.scope == .folder(folder.id) }
+    private var selected: Bool { model.isOpen(.folder(folder.id)) }
 
     var body: some View {
         let children = folders[folder.id, default: []]
         VStack(alignment: .leading, spacing: LibraryLayout.rowSpacing) {
             ZStack(alignment: .trailing) {
-                Button { browse(.folder(folder.id)) } label: {
+                Button { model.browse(.folder(folder.id)) } label: {
                     Label {
                         Text(folder.name).lineLimit(1)
                     } icon: {
@@ -40,16 +36,16 @@ struct FolderBranchRow: View {
                     Group {
                         Button {
                             withAnimation(reduceMotion ? nil : LibraryLayout.branchAnimation) { isExpanded = true }
-                            create(folder)
+                            model.createFolder(in: folder)
                         } label: {
                             Lucide.label("New Subfolder…", "folder-plus")
                         }
-                        Button { rename(folder) } label: { Lucide.label("Rename Folder…", "pencil") }
+                        Button { model.rename(folder) } label: { Lucide.label("Rename Folder…", "pencil") }
                         IconColorMenu(icon: "folder", selected: folder.iconColor, palette: palette) { color in
-                            store.setIconColor(color, forFolder: folder.id)
+                            model.setColor(color, for: folder)
                         }
-                        .disabled(store.organizationLoadError != nil)
-                        Button(role: .destructive) { remove(folder) } label: { Lucide.label("Remove Folder…", "trash") }
+                        .disabled(!model.canOrganize)
+                        Button(role: .destructive) { model.folderToRemove = folder } label: { Lucide.label("Remove Folder…", "trash") }
                     }
                     .labelStyle(.titleAndIcon)
                 }
@@ -58,13 +54,12 @@ struct FolderBranchRow: View {
                     DisclosureButton(name: folder.name, palette: palette, isExpanded: $isExpanded)
                 }
             }
-            .modifier(FolderNoteDrop(store: store, folderID: folder.id, palette: palette))
+            .modifier(FolderNoteDrop(model: model, folderID: folder.id, palette: palette))
             if isExpanded && !children.isEmpty {
                 VStack(alignment: .leading, spacing: LibraryLayout.rowSpacing) {
                     ForEach(children) { child in
-                        FolderBranchRow(folder: child, folders: folders, store: store, palette: palette,
-                                        indentation: indentation + SidebarBranch.childIndent,
-                                        browse: browse, create: create, rename: rename, remove: remove)
+                        FolderBranchRow(folder: child, folders: folders, model: model, palette: palette,
+                                        indentation: indentation + SidebarBranch.childIndent)
                     }
                 }
                 .transition(.opacity)

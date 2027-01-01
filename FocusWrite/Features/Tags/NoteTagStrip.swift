@@ -2,7 +2,8 @@ import SwiftUI
 
 struct NoteTagStrip: View {
     let tags: [NoteTag]
-    let store: NotesStore
+    let icon: (NoteTag) -> String
+    let canAdd: Bool
     let palette: EditorPalette
     let browse: (NoteTag) -> Void
     let remove: (NoteTag) -> Void
@@ -12,13 +13,13 @@ struct NoteTagStrip: View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
                 ForEach(tags) { tag in
-                    RemovableTagPill(tag: tag, palette: palette, icon: store.tagIcon(for: tag)) {
+                    RemovableTagPill(tag: tag, palette: palette, icon: icon(tag)) {
                         browse(tag)
                     } remove: {
                         remove(tag)
                     }
                 }
-                if store.organizationLoadError == nil { addButton }
+                if canAdd { addButton }
             }
             .padding(.horizontal, 19)
         }

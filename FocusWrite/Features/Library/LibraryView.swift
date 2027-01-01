@@ -1,22 +1,11 @@
 import SwiftUI
 
 struct LibraryView<Settings: View>: View {
-    let store: NotesStore
+    @Bindable var model: LibraryViewModel
     let palette: EditorPalette
-    let browse: (NoteScope) -> Void
-    let selectNewFolder: (UUID) -> Void
     @ViewBuilder let settings: () -> Settings
 
-    @State private var tagIconCandidate: NoteTag?
-    @State private var folderEditor: FolderEditorRequest?
-    @State private var folderToRemove: NoteFolder?
     @Environment(\.colorScheme) private var colorScheme
-
-    private struct FolderEditorRequest: Identifiable {
-        let id = UUID()
-        var folder: NoteFolder?
-        var parent: NoteFolder?
-    }
 
     private func librarySections(revealTag: @escaping (NoteTag) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -30,15 +19,13 @@ struct LibraryView<Settings: View>: View {
             sectionRule
             folderSection
 
-            let branches = store.tagTree
+            let branches = model.tags
             if !branches.isEmpty {
                 sectionRule
                 VStack(alignment: .leading, spacing: LibraryLayout.rowSpacing) {
                     sectionHeading("Tags")
                     ForEach(branches) { branch in
-                        TagBranchRow(branch: branch, store: store, palette: palette, browse: browse, reveal: revealTag) { tag in
-                            tagIconCandidate = tag
-                        }
+                        TagBranchRow(branch: branch, model: model, palette: palette, reveal: revealTag)
                     }
                 }
             }
@@ -50,7 +37,7 @@ struct LibraryView<Settings: View>: View {
             HStack(spacing: 4) {
                 sectionHeading("Folders")
                 Spacer()
-                Button { folderEditor = FolderEditorRequest() } label: {
+                Button { model.createFolder() } label: {
                     Lucide.image("folder-plus")
                         .foregroundStyle(palette.accent)
                         #if os(macOS)
@@ -61,22 +48,16 @@ struct LibraryView<Settings: View>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(SurfaceButtonStyle(palette: palette))
-                .disabled(store.organizationLoadError != nil)
+                .disabled(!model.canOrganize)
                 .help("New Folder")
                 .accessibilityLabel("New Folder")
             }
             scopeButton("Unfiled", icon: "inbox", scope: .unfiled)
-                .modifier(FolderNoteDrop(store: store, folderID: nil, palette: palette))
+                .modifier(FolderNoteDrop(model: model, folderID: nil, palette: palette))
 
-            let folders = Dictionary(grouping: store.folders, by: \.parentID)
+            let folders = model.folders
             ForEach(folders[nil, default: []]) { folder in
-                FolderBranchRow(folder: folder, folders: folders, store: store, palette: palette, browse: browse) { folder in
-                    folderEditor = FolderEditorRequest(parent: folder)
-                } rename: { folder in
-                    folderEditor = FolderEditorRequest(folder: folder)
-                } remove: { folder in
-                    folderToRemove = folder
-                }
+                FolderBranchRow(folder: folder, folders: folders, model: model, palette: palette)
             }
         }
     }
@@ -108,42 +89,33 @@ struct LibraryView<Settings: View>: View {
             settings()
                 .padding(8)
         }
-        .sheet(item: $tagIconCandidate) { tag in
-            TagIconPicker(tag: tag, selected: store.customTagIcon(for: tag), palette: palette) { icon in
-                store.setTagIcon(icon, for: tag)
+        .sheet(item: $model.tagWithOpenIcons) { tag in
+            TagIconPicker(tag: tag, selected: model.customIcon(for: tag), palette: palette) { icon in
+                model.setIcon(icon, for: tag)
             }
             .preferredColorScheme(colorScheme)
         }
-        .sheet(item: $folderEditor) { request in
+        .sheet(item: $model.folderEditor) { request in
             FolderNameEditor(folder: request.folder, parent: request.parent, palette: palette) { name in
-                if let folder = request.folder {
-                    try store.renameFolder(folder.id, to: name)
-                } else {
-                    let id = try store.createFolder(named: name, in: request.parent?.id)
-                    selectNewFolder(id)
-                }
+                try model.saveFolder(named: name, for: request)
             }
             .preferredColorScheme(colorScheme)
         }
         .alert("Remove Folder?", isPresented: Binding(
-            get: { folderToRemove != nil },
-            set: { if !$0 { folderToRemove = nil } }
-        ), presenting: folderToRemove) { folder in
-            Button("Remove Folder", role: .destructive) { store.deleteFolder(folder.id) }
+            get: { model.folderToRemove != nil },
+            set: { if !$0 { model.folderToRemove = nil } }
+        ), presenting: model.folderToRemove) { folder in
+            Button("Remove Folder", role: .destructive) { model.remove(folder) }
             Button("Cancel", role: .cancel) {}
         } message: { folder in
-            if store.folders.contains(where: { $0.parentID == folder.id }) {
-                Text("\(folder.name) and its subfolders will be removed. Their notes will move to Unfiled.")
-            } else {
-                Text("Notes in \(folder.name) will move to Unfiled.")
-            }
+            Text(model.removalMessage(for: folder))
         }
     }
 
     private func scopeButton(_ title: String, icon: String, color: SidebarIconColor? = nil, scope: NoteScope) -> some View {
-        let selected = store.scope == scope
+        let selected = model.isOpen(scope)
         return Button {
-            browse(scope)
+            model.browse(scope)
         } label: {
             Label {
                 Text(title).lineLimit(1)
