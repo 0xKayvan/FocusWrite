@@ -37,12 +37,15 @@
 /* Begin PBXFileReference section */
 		0F0000010000000000000001 /* FocusWrite.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FocusWrite.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0F0000010000000000000010 /* FocusWritePreview.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = FocusWritePreview.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		0F0000010000000000000030 /* FocusWriteTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FocusWriteTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 		0F0000010000000000000023 /* Exceptions for "FocusWrite" folder in "FocusWritePreview" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				macOS/MacNoteFindField.swift,
+				macOS/MacWritingEditor.swift,
 				Shared/AppBundle.swift,
 				Shared/Bars.swift,
 				Shared/DailyNote.swift,
@@ -72,10 +75,16 @@
 				Shared/WelcomeNote.swift,
 				Shared/WritingParagraphs.swift,
 				Shared/WritingShortcuts.swift,
-				macOS/MacNoteFindField.swift,
-				macOS/MacWritingEditor.swift,
 			);
 			target = 0F0000010000000000000012 /* FocusWritePreview */;
+		};
+		0F0000010000000000000031 /* Exceptions for "FocusWrite" folder in "FocusWriteTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Shared/Assets.xcassets,
+				Shared/FocusWriteApp.swift,
+			);
+			target = 0F0000010000000000000033 /* FocusWriteTests */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -84,6 +93,7 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				0F0000010000000000000023 /* Exceptions for "FocusWrite" folder in "FocusWritePreview" target */,
+				0F0000010000000000000031 /* Exceptions for "FocusWrite" folder in "FocusWriteTests" target */,
 			);
 			path = FocusWrite;
 			sourceTree = "<group>";
@@ -91,6 +101,11 @@
 		0F0000010000000000000011 /* FocusWritePreview */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = FocusWritePreview;
+			sourceTree = "<group>";
+		};
+		0F0000010000000000000032 /* FocusWriteTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = FocusWriteTests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -110,6 +125,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0F0000010000000000000035 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -118,6 +140,7 @@
 			children = (
 				0F0000010000000000000002 /* FocusWrite */,
 				0F0000010000000000000011 /* FocusWritePreview */,
+				0F0000010000000000000032 /* FocusWriteTests */,
 				0F0000010000000000000004 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -127,6 +150,7 @@
 			children = (
 				0F0000010000000000000001 /* FocusWrite.app */,
 				0F0000010000000000000010 /* FocusWritePreview.appex */,
+				0F0000010000000000000030 /* FocusWriteTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -176,6 +200,27 @@
 			productReference = 0F0000010000000000000010 /* FocusWritePreview.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		0F0000010000000000000033 /* FocusWriteTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0F0000010000000000000037 /* Build configuration list for PBXNativeTarget "FocusWriteTests" */;
+			buildPhases = (
+				0F0000010000000000000034 /* Sources */,
+				0F0000010000000000000035 /* Frameworks */,
+				0F0000010000000000000036 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0F0000010000000000000002 /* FocusWrite */,
+				0F0000010000000000000032 /* FocusWriteTests */,
+			);
+			name = FocusWriteTests;
+			productName = FocusWriteTests;
+			productReference = 0F0000010000000000000030 /* FocusWriteTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -201,6 +246,7 @@
 			targets = (
 				0F0000010000000000000005 /* FocusWrite */,
 				0F0000010000000000000012 /* FocusWritePreview */,
+				0F0000010000000000000033 /* FocusWriteTests */,
 			);
 		};
 /* End PBXProject section */
@@ -220,6 +266,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0F0000010000000000000036 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -231,6 +284,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		0F0000010000000000000014 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0F0000010000000000000034 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -363,6 +423,32 @@
 			};
 			name = Release;
 		};
+		0F0000010000000000000038 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = xyz.kayvan.focuswrite.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Debug;
+		};
+		0F0000010000000000000039 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = xyz.kayvan.focuswrite.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -389,6 +475,15 @@
 			buildConfigurations = (
 				0F0000010000000000000018 /* Debug */,
 				0F0000010000000000000019 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0F0000010000000000000037 /* Build configuration list for PBXNativeTarget "FocusWriteTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0F0000010000000000000038 /* Debug */,
+				0F0000010000000000000039 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

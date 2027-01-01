@@ -1,11 +1,14 @@
 import Foundation
 
 extension Bundle {
-    /// The app’s own bundle, also when running inside one of its extensions.
+    private final class Token {}
+
+    /// The app’s own bundle, also when running inside one of its extensions. In tests, it’s the test bundle.
     static let app: Bundle = {
-        guard main.bundleURL.pathExtension == "appex" else { return main }
+        let bundle = Bundle(for: Token.self)
+        guard bundle.bundleURL.pathExtension == "appex" else { return bundle }
         // FocusWrite.app/Contents/PlugIns/Extension.appex
-        let url = main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        return Bundle(url: url) ?? main
+        let url = bundle.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return Bundle(url: url) ?? bundle
     }()
 }
