@@ -23,21 +23,71 @@ struct NoteTagPill: View {
     }
 }
 
+/// A tag of a note with a button that removes it.
+private struct RemovableTagPill: View {
+    let tag: NoteTag
+    let palette: EditorPalette
+    let icon: String
+    var browse: (() -> Void)?
+    let remove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if let browse {
+                Button(action: browse) { label }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Show notes with this tag")
+            } else {
+                label
+            }
+            Button(action: remove) {
+                Lucide.image("x", size: 10)
+                    .padding(.leading, 4)
+                    .padding(.trailing, 7)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Remove Tag")
+            .accessibilityLabel("Remove \(tag.label)")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(palette.accent)
+        .background(palette.accent.opacity(0.13), in: Capsule())
+    }
+
+    private var label: some View {
+        Label {
+            Text(tag.path).lineLimit(1)
+        } icon: {
+            Lucide.image(icon, size: 12)
+        }
+        .labelStyle(.titleAndIcon)
+        .font(.caption.weight(.medium))
+        .padding(.leading, 7)
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
+        .accessibilityLabel(tag.label)
+        .help(tag.label)
+    }
+}
+
 struct NoteTagStrip: View {
     let tags: [NoteTag]
     let store: NotesStore
     let palette: EditorPalette
     let browse: (NoteTag) -> Void
+    let remove: (NoteTag) -> Void
 
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
                 ForEach(tags) { tag in
-                    Button { browse(tag) } label: {
-                        NoteTagPill(tag: tag, palette: palette, icon: store.tagIcon(for: tag))
+                    RemovableTagPill(tag: tag, palette: palette, icon: store.tagIcon(for: tag)) {
+                        browse(tag)
+                    } remove: {
+                        remove(tag)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Show notes with this tag")
                 }
             }
             .padding(.horizontal, 19)
@@ -54,7 +104,11 @@ struct NoteTagEditor: View {
     let palette: EditorPalette
 
     @State private var tags: [NoteTag]
+    @State private var knownTags: [NoteTag] = []
     @State private var input = ""
+    /// Chosen with the arrow keys, so Return adds it. Only hovering must not change what Return does.
+    @State private var highlighted: NoteTag?
+    @State private var hovered: NoteTag?
     @State private var error: String?
     @FocusState private var focusesInput: Bool
     @Environment(\.dismiss) private var dismiss
@@ -67,6 +121,7 @@ struct NoteTagEditor: View {
     }
 
     var body: some View {
+        let suggestions = NoteTag.suggestions(for: input, in: knownTags.filter { !tags.contains($0) })
         VStack(alignment: .leading, spacing: 12) {
             Text("Tags").font(.headline).accessibilityAddTraits(.isHeader)
             Text(note.title)
@@ -80,10 +135,25 @@ struct NoteTagEditor: View {
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
                     .focused($focusesInput)
-                    .onSubmit { _ = addTag() }
+                    .onSubmit {
+                        if let highlighted { add(highlighted) } else { _ = addTag() }
+                    }
+                    .onKeyPress(.upArrow) { moveHighlight(by: -1, in: suggestions) }
+                    .onKeyPress(.downArrow) { moveHighlight(by: 1, in: suggestions) }
+                    .onChange(of: input) { _, _ in highlighted = nil }
                 Button("Add") { _ = addTag() }
                     .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            .overlay {
+                if !suggestions.isEmpty {
+                    GeometryReader { field in
+                        suggestionList(suggestions)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .offset(y: field.size.height + 6)
+                    }
+                }
+            }
+            .zIndex(1)
             Text(error ?? "Use / to create nested tags.")
                 .font(.subheadline)
                 .foregroundStyle(palette.secondary)
@@ -91,22 +161,12 @@ struct NoteTagEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 7) {
                     ForEach(tags) { tag in
-                        HStack {
-                            NoteTagPill(tag: tag, palette: palette, icon: store.tagIcon(for: tag))
-                            Spacer(minLength: 0)
-                            Button {
-                                tags.removeAll { $0 == tag }
-                            } label: {
-                                Lucide.image("x", size: 13)
-                                    .frame(width: 30, height: 28)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(SurfaceButtonStyle(palette: palette))
-                            .accessibilityLabel("Remove \(tag.label)")
+                        RemovableTagPill(tag: tag, palette: palette, icon: store.tagIcon(for: tag)) {
+                            tags.removeAll { $0 == tag }
                         }
                     }
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack {
                 Spacer()
@@ -121,7 +181,57 @@ struct NoteTagEditor: View {
         #endif
         .foregroundStyle(palette.ink)
         .tint(palette.accent)
-        .onAppear { focusesInput = true }
+        .onAppear {
+            knownTags = store.tagTree.flatMap(\.allTags)
+            focusesInput = true
+        }
+    }
+
+    private func suggestionList(_ suggestions: [NoteTag]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(suggestions) { tag in
+                Button { add(tag) } label: {
+                    HStack(spacing: 8) {
+                        Lucide.image(store.tagIcon(for: tag), size: 13)
+                            .foregroundStyle(store.iconColor(for: tag).map { Color(palette.iconColor($0)) } ?? palette.secondary)
+                        Text(tag.path).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 8)
+                    #if os(macOS)
+                    .frame(height: 26)
+                    #else
+                    .frame(height: 40)
+                    #endif
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(SurfaceButtonStyle(palette: palette, isActive: highlighted == tag || hovered == tag))
+                .onHover { if $0 { hovered = tag } else if hovered == tag { hovered = nil } }
+                .accessibilityLabel("Add \(tag.label)")
+                .accessibilityAddTraits(highlighted == tag ? .isSelected : [])
+            }
+        }
+        .padding(5)
+        .floatingSurface(palette)
+    }
+
+    private func moveHighlight(by offset: Int, in suggestions: [NoteTag]) -> KeyPress.Result {
+        guard !suggestions.isEmpty else { return .ignored }
+        guard let highlighted, let index = suggestions.firstIndex(of: highlighted) else {
+            highlighted = offset > 0 ? suggestions.first : suggestions.last
+            return .handled
+        }
+        // Moving past either end goes back to what was typed.
+        let next = index + offset
+        self.highlighted = suggestions.indices.contains(next) ? suggestions[next] : nil
+        return .handled
+    }
+
+    private func add(_ tag: NoteTag) {
+        input = tag.path
+        _ = addTag()
+        highlighted = nil
+        focusesInput = true
     }
 
     private func addTag() -> Bool {

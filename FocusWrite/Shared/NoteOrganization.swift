@@ -71,6 +71,25 @@ struct NoteTag: Hashable, Codable, Identifiable {
         tag.id == id || tag.id.hasPrefix(id + "/")
     }
 
+    /// The tags that match what was typed so far, best matches first: the start of the path, the start of a level, then anywhere.
+    static func suggestions(for input: String, in tags: [NoteTag], limit: Int = 5) -> [NoteTag] {
+        var query = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.hasPrefix("#") { query.removeFirst() }
+        guard !query.isEmpty else { return [] }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        var matches: [[NoteTag]] = [[], [], []]
+        for tag in tags {
+            if tag.path.range(of: query, options: options.union(.anchored)) != nil {
+                matches[0].append(tag)
+            } else if tag.path.range(of: "/" + query, options: options) != nil {
+                matches[1].append(tag)
+            } else if tag.path.range(of: query, options: options) != nil {
+                matches[2].append(tag)
+            }
+        }
+        return Array(matches.joined().prefix(limit))
+    }
+
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -80,6 +99,9 @@ struct NoteTagBranch: Identifiable {
     let tag: NoteTag
     let children: [NoteTagBranch]
     var id: NoteTag { tag }
+
+    /// This tag and everything nested in it, in the order the sidebar shows them.
+    var allTags: [NoteTag] { [tag] + children.flatMap(\.allTags) }
 
     static func tree(for tags: [NoteTag]) -> [Self] {
         func branches(_ paths: [[Substring]], under prefix: String) -> [Self] {

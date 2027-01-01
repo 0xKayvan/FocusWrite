@@ -693,7 +693,11 @@ struct WorkspaceView: View {
                 VStack(spacing: 0) {
                     if let id = store.selectedID, store.status(for: id) == .active {
                         let tags = store.tags(for: id)
-                        if !tags.isEmpty { NoteTagStrip(tags: tags, store: store, palette: palette, browse: browseTag) }
+                        if !tags.isEmpty {
+                            NoteTagStrip(tags: tags, store: store, palette: palette, browse: browseTag) { tag in
+                                performNoteAction { try store.setTags(store.tags(for: id).filter { $0 != tag }, for: id) }
+                            }
+                        }
                     }
                     statusBar
                 }
