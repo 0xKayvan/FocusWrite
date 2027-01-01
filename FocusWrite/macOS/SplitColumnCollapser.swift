@@ -10,6 +10,9 @@ struct SplitColumnCollapser: NSViewRepresentable {
     /// asked for something else, so the workspace uses this to tell them from clicks on the system's sidebar button.
     @MainActor final class Progress {
         fileprivate(set) var showsFirst: Bool?
+        /// Whether both columns are opening or closing. `NavigationSplitView` can report the state from before that while they
+        /// move, which looks like a click on the system's sidebar button.
+        fileprivate(set) var isMovingBoth = false
         fileprivate weak var controller: NSSplitViewController?
 
         /// Whether the first column is open right now. Dragging its divider can close it without the collapser.
@@ -85,6 +88,7 @@ struct SplitColumnCollapser: NSViewRepresentable {
                 return
             }
             guard first.isCollapsed == columns.showsFirst || second.isCollapsed == columns.showsSecond else { return }
+            progress?.isMovingBoth = second.isCollapsed == columns.showsSecond
             measureWidths(in: controller)
             if second.isCollapsed, columns.showsSecond { prepareToExpand(in: controller, showsFirst: columns.showsFirst) }
 
@@ -92,6 +96,7 @@ struct SplitColumnCollapser: NSViewRepresentable {
                 first.isCollapsed = !columns.showsFirst
                 second.isCollapsed = !columns.showsSecond
                 reportWidths()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.progress?.isMovingBoth = false }
                 return
             }
             NotificationCenter.default.post(name: .columnsWillAnimate, object: window)
@@ -113,6 +118,7 @@ struct SplitColumnCollapser: NSViewRepresentable {
             // Let `NavigationSplitView` report this change before the next one starts.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
                 self?.isAnimating = false
+                self?.progress?.isMovingBoth = false
                 self?.updateColumns()
             }
         }

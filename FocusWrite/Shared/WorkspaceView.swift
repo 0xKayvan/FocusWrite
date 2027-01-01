@@ -109,7 +109,7 @@ struct WorkspaceView: View {
             // The system's sidebar button reports its click before anything moves. Accepting that here would update the whole
             // workspace and start a second animation, so only the preference changes and the collapser moves the columns.
             if columnProgress.isFirstOpen == showsFirst { splitVisibility = visibility }
-            if columnProgress.showsFirst == showsFirst { return }
+            if columnProgress.showsFirst == showsFirst || columnProgress.isMovingBoth { return }
             #endif
             preferences.showsSidebar = visibility != .detailOnly
             guard visibility != .detailOnly else { return }
@@ -189,7 +189,7 @@ struct WorkspaceView: View {
         .preferredColorScheme(preferences.theme.colorScheme)
         #if os(macOS)
         .background {
-            SidebarButtonStyle(preferences: preferences, hasContrastingSidebars: hasContrastingSidebars, allowsLibrary: allowsLibrary)
+            SidebarButtonState(preferences: preferences, hasContrastingSidebars: hasContrastingSidebars, allowsLibrary: allowsLibrary)
         }
         #endif
         .onChange(of: scenePhase) { _, phase in
@@ -699,6 +699,12 @@ struct WorkspaceView: View {
                 }
             }
         } else {
+            #if os(macOS)
+            // The navigation placement would put it above the note list. Here the space after it keeps it at the leading edge.
+            ToolbarItem(placement: .primaryAction) { SidebarsToggle(preferences: preferences) }
+            #else
+            ToolbarItem(placement: .topBarLeading) { SidebarsToggle(preferences: preferences) }
+            #endif
             if #available(macOS 26, iOS 26, *) {
                 ToolbarSpacer(.flexible, placement: .primaryAction)
             }
@@ -710,7 +716,6 @@ struct WorkspaceView: View {
                         .accessibilityValue(preferences.width.rawValue)
                     focusToggle
                     typewriterToggle
-                    SidebarsButton(preferences: preferences)
                 }
                 separator
             }
@@ -1019,15 +1024,17 @@ private struct ContentsRoomReader: View {
     }
 }
 
-private struct SidebarsButton: View {
+private struct SidebarsToggle: View {
     let preferences: EditorPreferences
 
     var body: some View {
         let title = preferences.showsSidebar ? "Hide Sidebars" : "Show Sidebars"
-        Button {
-            if !preferences.showsSidebar { preferences.showsLibrarySidebar = true }
-            preferences.showsSidebar.toggle()
-        } label: {
+        Toggle(isOn: Binding {
+            !preferences.showsSidebar
+        } set: { hides in
+            if !hides { preferences.showsLibrarySidebar = true }
+            preferences.showsSidebar = !hides
+        }) {
             Lucide.label(title, preferences.showsSidebar ? "expand" : "shrink")
         }
         .help(title)
@@ -1058,7 +1065,7 @@ private struct NoteListToolbar<Items: View>: ToolbarContent {
 }
 
 #if os(macOS)
-private struct SidebarButtonStyle: View {
+private struct SidebarButtonState: View {
     let preferences: EditorPreferences
     let hasContrastingSidebars: Bool
     let allowsLibrary: Bool
@@ -1066,7 +1073,8 @@ private struct SidebarButtonStyle: View {
     var body: some View {
         // With the library closed, the button sits on light glass and is readable as it is.
         let showsLibrary = preferences.showsSidebar && preferences.showsLibrarySidebar && allowsLibrary
-        SidebarButtonColor(isInverted: hasContrastingSidebars && showsLibrary)
+        // With both sidebars hidden, the button beside the editor brings them back.
+        SystemSidebarButton(isInverted: hasContrastingSidebars && showsLibrary, isHidden: !preferences.showsSidebar)
     }
 }
 
@@ -1116,6 +1124,9 @@ private struct NoteListTitle: View {
             .frame(height: isInToolbar ? Self.toolbarHeight : nil)
             .padding(.top, isInToolbar ? -Self.toolbarHeight : 0)
             .animation(animates ? .easeInOut(duration: 0.25) : nil, value: isInToolbar)
+            // The button beside the editor moves over the title when the sidebars close.
+            .opacity(preferences.showsSidebar ? 1 : 0)
+            .animation(animates ? .easeOut(duration: 0.1) : nil, value: preferences.showsSidebar)
     }
 }
 
