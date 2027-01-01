@@ -21,6 +21,9 @@ struct WritingEditor: NSViewRepresentable {
     var finder: NoteFindSession?
     var findMatch: NSRange?
     var barInsets = VerticalInsets()
+    /// Only applies when the editor appears.
+    var savedSelection: NSRange?
+    var onSelectionChange: ((NSRange) -> Void)?
     var onShortcut: ((WritingShortcut) -> Bool)?
     let onChange: (String) -> Void
 
@@ -35,10 +38,13 @@ struct WritingEditor: NSViewRepresentable {
             editor?.insert(command, replacing: range)
         }
         view.editor.string = source
-        if Note.startsAtEnd(source) {
+        if let savedSelection {
+            view.editor.setSelectedRange(savedSelection.clamped(toLength: source.utf16.count))
+        } else if Note.startsAtEnd(source) {
             view.editor.setSelectedRange(NSRange(location: source.utf16.count, length: 0))
         }
         view.onChange = onChange
+        view.onSelectionChange = onSelectionChange
         view.openNoteLink = openNoteLink
         configure(view)
         finder?.returnFocus = { [weak view] in view?.focusWhenReady() }
@@ -52,6 +58,7 @@ struct WritingEditor: NSViewRepresentable {
     func updateNSView(_ view: WritingScrollView, context: Context) {
         view.markdownLayout.images.directory = imageDirectory
         view.onChange = onChange
+        view.onSelectionChange = onSelectionChange
         view.onShortcut = onShortcut
         view.openNoteLink = openNoteLink
         view.updateSource(source)
@@ -77,6 +84,7 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
     let editor: WritingTextView
     weak var finder: NoteFindSession?
     var onChange: ((String) -> Void)?
+    var onSelectionChange: ((NSRange) -> Void)?
     var openNoteLink: ((String, String?) -> Void)?
     var onShortcut: ((WritingShortcut) -> Bool)?
     private var lastHeadingRequest: UUID?
@@ -493,6 +501,7 @@ final class WritingScrollView: NSScrollView, NSTextViewDelegate {
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
+        onSelectionChange?(editor.selectedRange())
         renderMarkdown()
         updateSlashMenu()
         if typewriterMode {

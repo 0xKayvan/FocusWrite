@@ -81,6 +81,8 @@ final class NotesStore {
     private(set) var tagSelectionRequest = UUID()
     private(set) var scope: NoteScope = .all
     private var organization = NoteOrganization()
+    /// Where the insertion point was in the notes opened since launch.
+    @ObservationIgnored var selections: [UUID: NSRange] = [:]
 
     private(set) var selectedID: UUID? {
         didSet { defaults.set(selectedID?.uuidString, forKey: "selectedNote") }

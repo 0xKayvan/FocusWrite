@@ -21,6 +21,9 @@ struct WritingEditor: UIViewRepresentable {
     var finder: NoteFindSession?
     var findMatch: NSRange?
     var barInsets = VerticalInsets()
+    /// Only applies when the editor appears.
+    var savedSelection: NSRange?
+    var onSelectionChange: ((NSRange) -> Void)?
     var onShortcut: ((WritingShortcut) -> Bool)?
     let onChange: (String) -> Void
 
@@ -32,9 +35,13 @@ struct WritingEditor: UIViewRepresentable {
         finder?.returnFocus = { [weak view] in view?.becomeFirstResponder() }
         slashMenu.perform = { [weak view] command, range in view?.insert(command, replacing: range) }
         updateUIView(view, context: context)
-        if Note.startsAtEnd(source) {
+        // A search result selects its match instead.
+        if let savedSelection, findMatch == nil {
+            view.selectedRange = savedSelection.clamped(toLength: source.utf16.count)
+        } else if Note.startsAtEnd(source) {
             view.selectedRange = NSRange(location: source.utf16.count, length: 0)
         }
+        view.onSelectionChange = onSelectionChange
         return view
     }
 
@@ -54,6 +61,7 @@ struct WritingEditor: UIViewRepresentable {
 
 final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelegate, UITextDropDelegate {
     var onChange: ((String) -> Void)?
+    var onSelectionChange: ((NSRange) -> Void)?
     var openNoteLink: ((String, String?) -> Void)?
     var onShortcut: ((WritingShortcut) -> Bool)?
     private var lastHeadingRequest: UUID?
@@ -375,6 +383,7 @@ final class MobileWritingView: UITextView, UITextViewDelegate, UITextPasteDelega
     }
 
     func textViewDidChangeSelection(_ textView: UITextView) {
+        onSelectionChange?(selectedRange)
         renderMarkdown()
         updateSlashMenu()
         if typewriterMode {

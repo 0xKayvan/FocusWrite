@@ -162,6 +162,14 @@ final class SlashCommandMenu {
     }
 }
 
+extension NSRange {
+    /// The note may have become shorter since the range was saved.
+    func clamped(toLength length: Int) -> NSRange {
+        let start = Swift.min(location, length)
+        return NSRange(location: start, length: Swift.min(self.length, length - start))
+    }
+}
+
 struct NoteWritingSurface: View {
     let source: String
     let imageDirectory: URL
@@ -172,6 +180,9 @@ struct NoteWritingSurface: View {
     var finder: NoteFindSession?
     /// Lets the text scroll behind the toolbar and other bars around the editor.
     var scrollsUnderBars = false
+    /// Where the insertion point starts.
+    var savedSelection: NSRange?
+    var onSelectionChange: ((NSRange) -> Void)?
     var onShortcut: ((WritingShortcut) -> Bool)?
     let onChange: (String) -> Void
 
@@ -193,7 +204,8 @@ struct NoteWritingSurface: View {
                 dimsParagraphs: preferences.dimsParagraphs, typewriterMode: preferences.typewriterMode,
                 slashMenu: slashMenu, outline: outline, headingRequest: headingRequest, openNoteLink: openNoteLink,
                 finder: activeFinder, findMatch: activeFinder.match,
-                barInsets: insets, onShortcut: performShortcut, onChange: onChange
+                barInsets: insets, savedSelection: savedSelection, onSelectionChange: onSelectionChange,
+                onShortcut: performShortcut, onChange: onChange
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .barFade(preferences.theme.palette.paper, insets: insets)

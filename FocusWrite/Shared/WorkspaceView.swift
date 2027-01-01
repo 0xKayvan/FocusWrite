@@ -832,7 +832,9 @@ struct WorkspaceView: View {
                 outline: outlines.outline(for: note.id),
                 headingRequest: store.headingRequest.flatMap { $0.noteID == note.id ? $0 : nil },
                 openNoteLink: { file, heading in store.openNoteLink(file, heading: heading) },
-                finder: finder, scrollsUnderBars: true, onShortcut: performShortcut
+                finder: finder, scrollsUnderBars: true,
+                savedSelection: store.selections[note.id], onSelectionChange: { store.selections[note.id] = $0 },
+                onShortcut: performShortcut
             ) { text in
                 store.updateText(text, for: note.id)
             }
