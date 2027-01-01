@@ -215,7 +215,8 @@ private struct ThemeSettingsView: View {
             }
             .padding(.horizontal, 7)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(sample.paper)
+            // Without a shape, the system rounds the corners and what is behind them shows through.
+            .background(sample.paper, in: Rectangle())
         }
     }
 }
