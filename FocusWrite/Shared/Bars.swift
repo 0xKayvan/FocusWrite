@@ -42,6 +42,34 @@ private struct BarFade: View {
     }
 }
 
+#if os(macOS)
+private struct TopFade: ViewModifier {
+    private let fade: CGFloat = 10
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            masked(content).scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            masked(content)
+        }
+    }
+
+    private func masked(_ content: Content) -> some View {
+        content.mask {
+            GeometryReader { geometry in
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: max(0, geometry.safeAreaInsets.top - fade))
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: min(fade, geometry.safeAreaInsets.top))
+                    Color.black
+                }
+                .ignoresSafeArea()
+            }
+        }
+    }
+}
+#endif
+
 extension View {
     func barFade(_ color: Color, insets: VerticalInsets) -> some View {
         overlay { BarFade(color: color, insets: insets) }
@@ -55,6 +83,14 @@ extension View {
             safeAreaInset(edge: edge, spacing: 0, content: content)
         }
     }
+
+    #if os(macOS)
+    /// Adds a title that rows scroll behind. The system's scroll edge effect draws a line below the title that comes and goes,
+    /// whatever its style, so the rows fade out by themselves instead.
+    func columnHeader(@ViewBuilder content: () -> some View) -> some View {
+        modifier(TopFade()).safeAreaInset(edge: .top, spacing: 0, content: content)
+    }
+    #endif
 
     /// A menu that floats above the text.
     @ViewBuilder func floatingSurface(_ palette: EditorPalette) -> some View {
