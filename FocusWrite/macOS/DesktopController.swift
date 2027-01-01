@@ -395,6 +395,7 @@ private struct MiniEditorView: View {
             NoteLibrarySearchView(notes: store.activeNotes, mode: mode, palette: preferences.theme.palette) { note, query in
                 DispatchQueue.main.async { openSearchResult(note, query) }
             }
+            .closesOnOutsideClick()
         }
         .onChange(of: note?.title) { _, title in
             if let title { onTitleChange(title) }

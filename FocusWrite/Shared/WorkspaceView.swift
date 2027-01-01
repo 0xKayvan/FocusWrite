@@ -231,6 +231,7 @@ struct WorkspaceView: View {
         #endif
         .sheet(item: $tagsCandidate) { note in
             NoteTagEditor(store: store, note: note, palette: palette)
+                .closesOnOutsideClick()
         }
         .sheet(item: $dateCandidate) { note in
             DailyNoteDateEditor(store: store, note: note, palette: palette)
@@ -239,6 +240,7 @@ struct WorkspaceView: View {
             NoteLibrarySearchView(notes: store.activeNotes, mode: mode, palette: palette) { note, query in
                 pendingSearchResult = (note, query)
             }
+            .closesOnOutsideClick()
         }
         .preferredColorScheme(preferences.theme.colorScheme)
         #if os(macOS)
