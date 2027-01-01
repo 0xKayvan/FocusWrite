@@ -164,7 +164,7 @@ struct WorkspaceView: View {
                 .navigationSplitViewColumnWidth(min: 170, ideal: max(170, preferences.initialLibraryWidth), max: 340)
         } content: {
             noteListPane
-                .navigationSplitViewColumnWidth(min: 200, ideal: max(200, preferences.initialNoteListWidth), max: 420)
+                .modifier(NoteListWidth(preferences: preferences, allowsLibrary: allowsLibrary))
         } detail: {
             editorPane
                 // Small enough for the note list and the table of contents to fit beside it in the smallest window.
@@ -951,6 +951,23 @@ struct WorkspaceView: View {
         .foregroundStyle(palette.secondary)
         .padding(.horizontal, 19)
         .frame(height: 32)
+    }
+}
+
+private struct NoteListWidth: ViewModifier {
+    let preferences: EditorPreferences
+    let allowsLibrary: Bool
+
+    private var minimum: CGFloat {
+        #if os(macOS)
+        // Without the library, the window controls and the library button sit beside the note list's own buttons.
+        if !preferences.showsLibrarySidebar || !allowsLibrary { return 228 }
+        #endif
+        return 200
+    }
+
+    func body(content: Content) -> some View {
+        content.navigationSplitViewColumnWidth(min: minimum, ideal: max(minimum, preferences.initialNoteListWidth), max: 420)
     }
 }
 
