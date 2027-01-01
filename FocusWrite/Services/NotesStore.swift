@@ -24,6 +24,8 @@ final class NotesStore {
         didSet { defaults.set(selectedID?.uuidString, forKey: "selectedNote") }
     }
 
+    // MARK: - Showing notes
+
     var selectedNote: Note? {
         notes.first { $0.id == selectedID }
     }
@@ -47,20 +49,9 @@ final class NotesStore {
         notes.filter { status(for: $0.id) == .active }
     }
 
-    var folders: [NoteFolder] {
-        organization.folders.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
+    var folders: [NoteFolder] { organization.sortedFolders }
 
-    func folderPath(for folder: NoteFolder) -> String {
-        var names = [folder.name]
-        var seen = Set([folder.id])
-        var parent = folder.parentID
-        while let id = parent, seen.insert(id).inserted, let folder = organization.folders.first(where: { $0.id == id }) {
-            names.append(folder.name)
-            parent = folder.parentID
-        }
-        return names.reversed().joined(separator: " / ")
-    }
+    func folderPath(for folder: NoteFolder) -> String { organization.path(of: folder) }
 
     var tagTree: [NoteTagBranch] {
         var seen = Set<NoteTag>()
@@ -80,12 +71,16 @@ final class NotesStore {
         }
     }
 
-    let directory: URL
+    private let files: NoteFiles
     private let defaults: UserDefaults
+    /// Notes with changes that aren’t saved yet.
     private var pending: Set<UUID> = []
     private var organizationNeedsSave = false
     private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var trashCleanupTask: Task<Void, Never>?
+
+    /// Where the notes are. Images in notes are relative to it.
+    var directory: URL { files.directory }
 
     private var hasCreatedWelcomeNote: Bool {
         get { defaults.bool(forKey: "hasCreatedWelcomeNote") }
@@ -94,11 +89,13 @@ final class NotesStore {
 
     init(directory: URL? = nil, defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        self.directory = directory ?? URL.applicationSupportDirectory
-            .appending(path: "FocusWrite", directoryHint: .isDirectory)
-            .appending(path: "Notes", directoryHint: .isDirectory)
-        loadNotes()
-        loadOrganization()
+        files = NoteFiles(directory: directory ?? NoteFiles.defaultDirectory)
+        (notes, loadError) = files.loadNotes()
+        do {
+            organization = try files.loadOrganization() ?? NoteOrganization()
+        } catch {
+            organizationLoadError = error.localizedDescription
+        }
         purgeExpiredTrash()
         let savedSelection = defaults.string(forKey: "selectedNote").flatMap(UUID.init(uuidString:))
         let active = activeNotes
@@ -116,6 +113,8 @@ final class NotesStore {
             createNote(id: WelcomeNote.id, text: WelcomeNote.text, selecting: false)
         }
     }
+
+    // MARK: - Selection
 
     func select(_ id: UUID) {
         guard notes.contains(where: { $0.id == id }) else { return }
@@ -163,10 +162,11 @@ final class NotesStore {
 
     /// The library note stored at `url`, if there is one.
     func noteID(forFileAt url: URL) -> UUID? {
-        let url = url.resolvingSymlinksInPath()
-        guard url.deletingLastPathComponent().path == directory.resolvingSymlinksInPath().path else { return nil }
-        return notes.first { $0.fileName.caseInsensitiveCompare(url.lastPathComponent) == .orderedSame }?.id
+        guard let name = files.name(ofFileAt: url) else { return nil }
+        return notes.first { $0.fileName.caseInsensitiveCompare(name) == .orderedSame }?.id
     }
+
+    // MARK: - Creating notes
 
     func createNote() {
         createNote(selecting: true)
@@ -250,6 +250,8 @@ final class NotesStore {
         return id
     }
 
+    // MARK: - Editing and saving
+
     func updateText(_ text: String, for id: UUID) {
         guard status(for: id).deletedAt == nil,
               let index = notes.firstIndex(where: { $0.id == id }),
@@ -278,18 +280,14 @@ final class NotesStore {
 
         saveError = nil
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try files.createDirectory()
             for note in notes where pending.contains(note.id) {
-                let file = fileURL(for: note)
-                try Data(note.text.utf8).write(to: file, options: .atomic)
-                try FileManager.default.setAttributes(
-                    [.creationDate: note.created, .modificationDate: note.modified], ofItemAtPath: file.path
-                )
+                try files.write(note)
                 pending.remove(note.id)
                 if note.id == WelcomeNote.id { hasCreatedWelcomeNote = true }
             }
             if organizationNeedsSave {
-                try writeOrganization(organization)
+                try files.write(organization)
                 organizationNeedsSave = false
             }
         } catch {
@@ -297,6 +295,8 @@ final class NotesStore {
         }
         isSaving = false
     }
+
+    // MARK: - Archive and Trash
 
     func status(for id: UUID) -> NoteStatus {
         organization.statuses?[id] ?? .active
@@ -350,7 +350,7 @@ final class NotesStore {
             updated.dailyNotes?.removeValue(forKey: id)
         }
         updated.setStatus(status, for: id)
-        try writeOrganization(updated)
+        try files.write(updated)
         organization = updated
         organizationNeedsSave = false
         repairSelection(at: visibleIndex, sort: sort)
@@ -388,13 +388,7 @@ final class NotesStore {
         for id in trashed {
             if let note = notes.first(where: { $0.id == id }) {
                 do {
-                    let url = fileURL(for: note)
-                    guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-                        throw CocoaError(.fileWriteUnknown)
-                    }
-                    try FileManager.default.removeItem(at: url)
-                } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
-                    // The file was already removed.
+                    try files.remove(note)
                 } catch {
                     firstError = firstError ?? error
                     continue
@@ -402,10 +396,7 @@ final class NotesStore {
             } else if loadError != nil {
                 continue
             }
-            organization.setStatus(.active, for: id)
-            organization.placements.removeValue(forKey: id)
-            organization.tags.removeValue(forKey: id)
-            organization.dailyNotes?.removeValue(forKey: id)
+            organization.forgetNote(id)
             removed.insert(id)
         }
         if !removed.isEmpty {
@@ -440,6 +431,8 @@ final class NotesStore {
         self.selectedID = remaining.isEmpty ? nil : remaining[min(index ?? 0, remaining.count - 1)].id
     }
 
+    // MARK: - Folders
+
     func folderID(for id: UUID) -> UUID? {
         organization.placements[id]
     }
@@ -449,6 +442,48 @@ final class NotesStore {
               let folder = organization.folders.first(where: { $0.id == id }) else { return nil }
         return folderPath(for: folder)
     }
+
+    func setIconColor(_ color: SidebarIconColor?, forFolder id: UUID) {
+        guard organizationLoadError == nil, let index = organization.folders.firstIndex(where: { $0.id == id }),
+              organization.folders[index].color != color?.rawValue else { return }
+        organization.folders[index].color = color?.rawValue
+        saveOrganization()
+    }
+
+    func createFolder(named name: String, in parentID: UUID? = nil) throws -> UUID {
+        guard organizationLoadError == nil else { throw NoteOrganizationError.unavailable }
+        let folder = try organization.addFolder(named: name, in: parentID)
+        saveOrganization()
+        return folder.id
+    }
+
+    func renameFolder(_ id: UUID, to name: String) throws {
+        guard organizationLoadError == nil else { throw NoteOrganizationError.unavailable }
+        if try organization.renameFolder(id, to: name) { saveOrganization() }
+    }
+
+    func deleteFolder(_ id: UUID) {
+        let removed = organization.removeFolder(id)
+        guard !removed.isEmpty else { return }
+        if case .folder(let selected) = scope, removed.contains(selected) { browse(.unfiled) }
+        saveOrganization()
+    }
+
+    @discardableResult
+    func moveNote(_ id: UUID, to folder: UUID?) -> Bool {
+        guard organizationLoadError == nil, notes.contains(where: { $0.id == id }),
+              status(for: id) == .active,
+              folder == nil || organization.folders.contains(where: { $0.id == folder }),
+              folderID(for: id) != folder else { return false }
+        organization.placements[id] = folder
+        if selectedID == id, !includes(id) {
+            scope = folder.map(NoteScope.folder) ?? (dailyNoteDay(for: id) == nil ? .unfiled : .daily)
+        }
+        saveOrganization()
+        return true
+    }
+
+    // MARK: - Tags
 
     func tags(for id: UUID) -> [NoteTag] {
         organization.tags[id] ?? []
@@ -484,61 +519,6 @@ final class NotesStore {
         saveOrganization()
     }
 
-    func setIconColor(_ color: SidebarIconColor?, forFolder id: UUID) {
-        guard organizationLoadError == nil, let index = organization.folders.firstIndex(where: { $0.id == id }),
-              organization.folders[index].color != color?.rawValue else { return }
-        organization.folders[index].color = color?.rawValue
-        saveOrganization()
-    }
-
-    func createFolder(named name: String, in parentID: UUID? = nil) throws -> UUID {
-        if let parentID, !organization.folders.contains(where: { $0.id == parentID }) {
-            throw NoteOrganizationError.missingParent
-        }
-        let name = try validatedFolderName(name, in: parentID)
-        let folder = NoteFolder(id: UUID(), name: name, parentID: parentID)
-        organization.folders.append(folder)
-        saveOrganization()
-        return folder.id
-    }
-
-    func renameFolder(_ id: UUID, to name: String) throws {
-        guard let index = organization.folders.firstIndex(where: { $0.id == id }) else { return }
-        let name = try validatedFolderName(name, in: organization.folders[index].parentID, excluding: id)
-        guard organization.folders[index].name != name else { return }
-        organization.folders[index].name = name
-        saveOrganization()
-    }
-
-    func deleteFolder(_ id: UUID) {
-        guard organization.folders.contains(where: { $0.id == id }) else { return }
-        var removed: Set<UUID> = [id]
-        var pending = [id]
-        while let parent = pending.popLast() {
-            for child in organization.folders where child.parentID == parent {
-                if removed.insert(child.id).inserted { pending.append(child.id) }
-            }
-        }
-        organization.folders.removeAll { removed.contains($0.id) }
-        organization.placements = organization.placements.filter { !removed.contains($0.value) }
-        if case .folder(let selected) = scope, removed.contains(selected) { browse(.unfiled) }
-        saveOrganization()
-    }
-
-    @discardableResult
-    func moveNote(_ id: UUID, to folder: UUID?) -> Bool {
-        guard organizationLoadError == nil, notes.contains(where: { $0.id == id }),
-              status(for: id) == .active,
-              folder == nil || organization.folders.contains(where: { $0.id == folder }),
-              folderID(for: id) != folder else { return false }
-        organization.placements[id] = folder
-        if selectedID == id, !includes(id) {
-            scope = folder.map(NoteScope.folder) ?? (dailyNoteDay(for: id) == nil ? .unfiled : .daily)
-        }
-        saveOrganization()
-        return true
-    }
-
     func setTags(_ tags: [NoteTag], for id: UUID) throws {
         guard organizationLoadError == nil else { throw NoteOrganizationError.unavailable }
         guard status(for: id) == .active, notes.contains(where: { $0.id == id }) else { return }
@@ -567,76 +547,8 @@ final class NotesStore {
         if case .tag = scope, !notes.contains(where: { includes($0.id) }) { scope = .all }
     }
 
-    private func validatedFolderName(_ name: String, in parentID: UUID?, excluding id: UUID? = nil) throws -> String {
-        guard organizationLoadError == nil else { throw NoteOrganizationError.unavailable }
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw NoteOrganizationError.emptyFolderName }
-        guard !organization.folders.contains(where: {
-            $0.id != id && $0.parentID == parentID && $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame
-        }) else { throw NoteOrganizationError.duplicateFolderName }
-        return trimmed
-    }
-
     private func saveOrganization() {
         organizationNeedsSave = true
         saveNow()
-    }
-
-    private var organizationURL: URL {
-        directory.appending(path: ".organization.json")
-    }
-
-    private func writeOrganization(_ organization: NoteOrganization) throws {
-        try JSONEncoder().encode(organization).write(to: organizationURL, options: .atomic)
-    }
-
-    private func loadOrganization() {
-        guard FileManager.default.fileExists(atPath: organizationURL.path) else { return }
-        do {
-            organization = try JSONDecoder().decode(NoteOrganization.self, from: Data(contentsOf: organizationURL))
-        } catch {
-            organizationLoadError = error.localizedDescription
-        }
-    }
-
-    private func loadNotes() {
-        do {
-            let manager = FileManager.default
-            let keys: Set<URLResourceKey> = [.creationDateKey, .contentModificationDateKey, .isRegularFileKey]
-            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
-            let files = try manager.contentsOfDirectory(
-                at: directory,
-                includingPropertiesForKeys: Array(keys),
-                options: .skipsHiddenFiles
-            )
-            var loadedIDs: Set<UUID> = []
-            for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where file.pathExtension == "md" {
-                guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
-                      !loadedIDs.contains(id) else { continue }
-                do {
-                    let attributes = try file.resourceValues(forKeys: keys)
-                    guard attributes.isRegularFile == true else { continue }
-                    let text = try String(contentsOf: file, encoding: .utf8)
-                    let modified = attributes.contentModificationDate ?? attributes.creationDate ?? .distantPast
-                    notes.append(Note(
-                        id: id, fileName: file.lastPathComponent, text: text,
-                        created: attributes.creationDate ?? modified, modified: modified
-                    ))
-                    loadedIDs.insert(id)
-                } catch {
-                    loadError = error.localizedDescription
-                }
-            }
-        } catch {
-            loadError = error.localizedDescription
-        }
-
-        notes.sort {
-            $0.modified == $1.modified ? $0.id.uuidString < $1.id.uuidString : $0.modified > $1.modified
-        }
-    }
-
-    private func fileURL(for note: Note) -> URL {
-        directory.appending(path: note.fileName)
     }
 }
