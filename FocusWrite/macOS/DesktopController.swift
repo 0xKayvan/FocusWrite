@@ -217,9 +217,10 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
                               styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.titlebarAppearsTransparent = true
+        window.toolbarStyle = .unifiedCompact
         window.isReleasedWhenClosed = false
         window.isMovableByWindowBackground = true
-        window.contentMinSize = NSSize(width: 300, height: 200)
+        window.contentMinSize = NSSize(width: 340, height: 200)
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         return window
     }
@@ -227,6 +228,7 @@ final class DesktopController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private func setContent(_ view: some View, in window: NSWindow) {
         let hostingController = NSHostingController(rootView: view)
         hostingController.sizingOptions = []
+        hostingController.sceneBridgingOptions = .toolbars
         window.contentViewController = hostingController
         window.setContentSize(Self.miniWindowSize)
         if let frame = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })?.visibleFrame {
@@ -375,7 +377,6 @@ private struct MiniEditorView: View {
     let openSearchResult: (Note, String?) -> Void
     let onDeletion: () -> Void
     let onTitleChange: (String) -> Void
-    @State private var showsContentsSheet = false
     @State private var librarySearch: NoteLibrarySearchMode?
 
     private var note: Note? { store.editableNote(noteID) }
@@ -383,9 +384,8 @@ private struct MiniEditorView: View {
     var body: some View {
         Group {
             if let note {
-                OutlinedWritingSurface(source: note.text, imageDirectory: store.directory, preferences: preferences,
-                                       showsContentsSheet: $showsContentsSheet,
-                                       openNoteLink: openNoteLink, onShortcut: performShortcut) {
+                MiniWritingSurface(source: note.text, imageDirectory: store.directory, preferences: preferences,
+                                   openNoteLink: openNoteLink, onShortcut: performShortcut) {
                     store.updateText($0, for: noteID)
                 }
             }

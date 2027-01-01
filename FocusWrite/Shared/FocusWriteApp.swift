@@ -15,7 +15,7 @@ struct FocusWriteApp: App {
         Window("FocusWrite", id: "editor") {
             WorkspaceView(store: desktop.store, preferences: desktop.preferences, showsFontPicker: $showsFontPicker,
                           openMiniEditor: desktop.showMiniEditor)
-                .frame(minWidth: 620, minHeight: 420)
+                .frame(minWidth: 640, minHeight: 420)
                 .background { DesktopWindowAttachment(desktop: desktop).allowsHitTesting(false) }
         }
         .defaultSize(width: 1080, height: 720)

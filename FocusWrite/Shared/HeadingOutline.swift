@@ -46,52 +46,6 @@ final class HeadingOutline {
     }
 }
 
-struct OutlinedWritingSurface: View {
-    let source: String
-    let imageDirectory: URL
-    let preferences: EditorPreferences
-    @Binding var showsContentsSheet: Bool
-    var headingRequest: NoteHeadingRequest?
-    var openNoteLink: ((String, String?) -> Void)?
-    var finder: NoteFindSession?
-    var onShortcut: ((WritingShortcut) -> Bool)?
-    let onChange: (String) -> Void
-
-    @State private var outline = HeadingOutline()
-
-    private var palette: EditorPalette { preferences.theme.palette }
-
-    var body: some View {
-        NoteWritingSurface(
-            source: source, imageDirectory: imageDirectory, preferences: preferences,
-            outline: outline, headingRequest: headingRequest, openNoteLink: openNoteLink,
-            finder: finder, onShortcut: performShortcut, onChange: onChange
-        )
-        .sheet(isPresented: $showsContentsSheet) {
-            contents(close: { showsContentsSheet = false })
-                .foregroundStyle(palette.ink)
-                .tint(palette.accent)
-                #if os(macOS)
-                .frame(width: 320, height: 380)
-                #endif
-        }
-    }
-
-    private func performShortcut(_ shortcut: WritingShortcut) -> Bool {
-        guard shortcut == .contents else { return onShortcut?(shortcut) ?? false }
-        showsContentsSheet.toggle()
-        return true
-    }
-
-    private func contents(close: @escaping () -> Void) -> some View {
-        HeadingContentsView(outline: outline, palette: palette,
-                            writingDirection: preferences.writingDirection, close: close) { heading in
-            close()
-            outline.jumpToHeading?(heading.location)
-        }
-    }
-}
-
 struct HeadingContentsView: View {
     let outline: HeadingOutline
     let palette: EditorPalette

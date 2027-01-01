@@ -204,9 +204,11 @@ struct NoteWritingSurface: View {
             }
             .ignoresSafeArea(.container, edges: scrollsUnderBars ? VerticalInsets.edges : [])
         }
+        #if os(iOS)
         .bar(edge: .top) {
             if activeFinder.isPresented { NoteFindBar(finder: activeFinder, palette: preferences.theme.palette) }
         }
+        #endif
         .onChange(of: source) { _, _ in
             if activeFinder.isPresented { activeFinder.update(source: source) }
         }

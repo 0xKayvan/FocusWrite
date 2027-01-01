@@ -13,6 +13,7 @@ struct MacNoteFindField: NSViewRepresentable {
         field.isBordered = false
         field.isBezeled = false
         field.drawsBackground = false
+        field.focusRingType = .none
         field.isEditable = true
         field.isSelectable = true
         field.font = .systemFont(ofSize: 13)

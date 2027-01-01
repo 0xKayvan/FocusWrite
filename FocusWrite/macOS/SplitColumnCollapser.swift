@@ -10,10 +10,12 @@ struct SplitColumnCollapser: NSViewRepresentable {
     /// asked for something else, so the workspace uses this to tell them from clicks on the system's sidebar button.
     @MainActor final class Progress {
         fileprivate(set) var showsFirst: Bool?
-        /// Whether both columns are opening or closing. `NavigationSplitView` can report the state from before that while they
-        /// move, which looks like a click on the system's sidebar button.
-        fileprivate(set) var isMovingBoth = false
+        /// Whether columns are opening or closing. `NavigationSplitView` can report the state from before that while they move,
+        /// which looks like a click on the system's sidebar button.
+        fileprivate(set) var isMoving = false
         fileprivate weak var controller: NSSplitViewController?
+
+        var windowWidth: CGFloat? { controller?.splitView.window?.contentLayoutRect.width }
 
         /// Whether the first column is open right now. Dragging its divider can close it without the collapser.
         var isFirstOpen: Bool? { controller.map { !$0.splitViewItems[0].isCollapsed } }
@@ -60,14 +62,23 @@ struct SplitColumnCollapser: NSViewRepresentable {
         private weak var controller: NSSplitViewController?
         private var hasPlacedColumns = false
         private var isAnimating = false
+        private var lastResize: Date?
+
+        /// Animating the columns while the window changes size makes both fight over the space.
+        private var isResizing: Bool { lastResize.map { Date.now.timeIntervalSince($0) < 0.3 } ?? false }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard window != nil else { return }
+            guard let window else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(windowDidResize),
+                                                   name: NSWindow.didResizeNotification, object: window)
             controller = findController()
+            keepWindowWidth()
             progress?.controller = controller
             scheduleUpdate()
         }
+
+        @objc private func windowDidResize() { lastResize = .now }
 
         // The split view isn't ready for changes while SwiftUI updates its views.
         private func scheduleUpdate() {
@@ -77,6 +88,7 @@ struct SplitColumnCollapser: NSViewRepresentable {
         private func updateColumns() {
             // Columns have no reliable widths while they move. `finishAnimation` applies what changed in the meantime.
             guard let controller, let columns, !isAnimating else { return }
+            keepWindowWidth()
             progress?.showsFirst = columns.showsFirst
             let first = controller.splitViewItems[0], second = controller.splitViewItems[1]
             // At launch the columns are still settling, so their widths mean nothing and there is nothing to animate.
@@ -88,15 +100,15 @@ struct SplitColumnCollapser: NSViewRepresentable {
                 return
             }
             guard first.isCollapsed == columns.showsFirst || second.isCollapsed == columns.showsSecond else { return }
-            progress?.isMovingBoth = second.isCollapsed == columns.showsSecond
+            progress?.isMoving = true
             measureWidths(in: controller)
             if second.isCollapsed, columns.showsSecond { prepareToExpand(in: controller, showsFirst: columns.showsFirst) }
 
-            guard animates, window?.occlusionState.contains(.visible) == true else {
+            guard animates, !isResizing, window?.occlusionState.contains(.visible) == true else {
                 first.isCollapsed = !columns.showsFirst
                 second.isCollapsed = !columns.showsSecond
                 reportWidths()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.progress?.isMovingBoth = false }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.progress?.isMoving = false }
                 return
             }
             NotificationCenter.default.post(name: .columnsWillAnimate, object: window)
@@ -118,7 +130,7 @@ struct SplitColumnCollapser: NSViewRepresentable {
             // Let `NavigationSplitView` report this change before the next one starts.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
                 self?.isAnimating = false
-                self?.progress?.isMovingBoth = false
+                self?.progress?.isMoving = false
                 self?.updateColumns()
             }
         }
@@ -156,6 +168,19 @@ struct SplitColumnCollapser: NSViewRepresentable {
             let leading = showsFirst ? widths.first + split.dividerThickness : 0
             let available = split.bounds.width - controller.splitViewItems[2].minimumThickness - split.dividerThickness
             panes[1].setFrameSize(NSSize(width: min(leading + widths.second, available), height: panes[1].frame.height))
+        }
+
+        /// By default AppKit can widen the window to make room for a sidebar or the table of contents.
+        private func keepWindowWidth() {
+            var ancestor = superview
+            while let view = ancestor {
+                if let split = view as? NSSplitView, let controller = split.delegate as? NSSplitViewController {
+                    for item in controller.splitViewItems where item.canCollapse {
+                        item.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
+                    }
+                }
+                ancestor = view.superview
+            }
         }
 
         private func findController() -> NSSplitViewController? {

@@ -16,8 +16,10 @@ struct WorkspaceView: View {
     @State private var opensLibraryInNarrowWindow = false
     @State private var opensContentsInNarrowWindow = false
     @State private var hasRoomForContents = false
+    @State private var contentsOpening = ContentsOpening()
     @State private var outlines = NoteOutlines()
     @State private var finder = NoteFindSession()
+    @State private var toolbarRoom = NoteToolbarRoom()
     @State private var librarySearch: NoteLibrarySearchMode?
     @State private var pendingSearchResult: (Note, String?)?
     @State private var tagsCandidate: Note?
@@ -109,12 +111,13 @@ struct WorkspaceView: View {
             // The system's sidebar button reports its click before anything moves. Accepting that here would update the whole
             // workspace and start a second animation, so only the preference changes and the collapser moves the columns.
             if columnProgress.isFirstOpen == showsFirst { splitVisibility = visibility }
-            if columnProgress.showsFirst == showsFirst || columnProgress.isMovingBoth { return }
+            if columnProgress.showsFirst == showsFirst || columnProgress.isMoving { return }
             #endif
             preferences.showsSidebar = visibility != .detailOnly
             guard visibility != .detailOnly else { return }
             let opensLibrary = visibility != .doubleColumn
             opensLibraryInNarrowWindow = opensLibrary && !hasRoomForLibrary
+            if opensLibraryInNarrowWindow { opensContentsInNarrowWindow = false }
             // A narrow window hides the library without changing the preference for wide ones.
             if opensLibrary || hasRoomForLibrary { preferences.showsLibrarySidebar = opensLibrary }
         }
@@ -133,8 +136,22 @@ struct WorkspaceView: View {
                 showsCompactContents = shows
                 return
             }
+            contentsOpening.date = shows ? .now : nil
             opensContentsInNarrowWindow = shows && !hasRoomForContents
+            if shows { opensLibraryInNarrowWindow = false }
             if shows || hasRoomForContents { preferences.showsContents = shows }
+        }
+    }
+
+    /// The system closes the table of contents when its divider is dragged to the edge. It can also report it as open while the
+    /// window is resized, which must not count as the user opening it.
+    private var inspectorVisibility: Binding<Bool> {
+        Binding {
+            showsContents.wrappedValue
+        } set: { shows in
+            // Right after opening in a narrow window, it can still be reported as closed.
+            let isOpening = contentsOpening.date.map { Date.now.timeIntervalSince($0) < 0.5 } ?? false
+            if !shows, showsContents.wrappedValue, compactNavigation || !isOpening { showsContents.wrappedValue = false }
         }
     }
 
@@ -147,13 +164,44 @@ struct WorkspaceView: View {
                 .navigationSplitViewColumnWidth(min: 200, ideal: max(200, preferences.initialNoteListWidth), max: 420)
         } detail: {
             editorPane
-                .navigationSplitViewColumnWidth(min: 340, ideal: 640)
+                // Small enough for the note list and the table of contents to fit beside it in the smallest window.
+                .navigationSplitViewColumnWidth(min: 220, ideal: 640)
         }
         .navigationSplitViewStyle(.balanced)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { workspaceWidth = $0 }
-        .onChange(of: hasRoomForLibrary) { _, _ in opensLibraryInNarrowWindow = false }
+        // Outside the split view, the table of contents gets its own part of the toolbar, so the note's buttons stay above the note.
+        .inspector(isPresented: inspectorVisibility) {
+            contentsPane
+                .foregroundStyle(palette.ink)
+                .tint(palette.accent)
+                .inspectorColumnWidth(min: 180, ideal: 216, max: max(216, min(320, workspaceWidth - 600)))
+                #if os(macOS)
+                .toolbar {
+                    if store.scope != .trash {
+                        if #available(macOS 26, *) {
+                            ToolbarSpacer(.flexible, placement: .primaryAction)
+                        }
+                        ToolbarItem(placement: .primaryAction) { contentsToggle }
+                    }
+                }
+                #endif
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            #if os(macOS)
+            // The layout gets wider than the window while the table of contents opens, which must not make room for the library.
+            workspaceWidth = min(width, columnProgress.windowWidth ?? width)
+            #else
+            workspaceWidth = width
+            #endif
+        }
+        .onChange(of: hasRoomForLibrary) { _, hasRoom in
+            opensLibraryInNarrowWindow = false
+            #if os(macOS)
+            // Every step of a resize updates the split view, which would undo the collapser's work if this still had the old value.
+            if preferences.showsSidebar, preferences.showsLibrarySidebar { splitVisibility = hasRoom ? .all : .doubleColumn }
+            #endif
+        }
         .background {
-            ContentsRoomReader(preferences: preferences, width: workspaceWidth, allowsLibrary: allowsLibrary) { hasRoom in
+            ContentsRoomReader(preferences: preferences, width: workspaceWidth) { hasRoom in
                 hasRoomForContents = hasRoom
                 opensContentsInNarrowWindow = false
             }
@@ -654,22 +702,7 @@ struct WorkspaceView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar { editorToolbar }
-            .inspector(isPresented: showsContents) {
-                contentsPane
-                    .foregroundStyle(palette.ink)
-                    .tint(palette.accent)
-                    .inspectorColumnWidth(min: 180, ideal: 216, max: 320)
-                    #if os(macOS)
-                    .toolbar {
-                        if store.scope != .trash {
-                            if #available(macOS 26, *) {
-                                ToolbarSpacer(.flexible, placement: .primaryAction)
-                            }
-                            ToolbarItem(placement: .primaryAction) { contentsToggle }
-                        }
-                    }
-                    #endif
-            }
+            .onGeometryChange(for: NoteToolbarRoom.Fit.self) { .init(available: $0.size.width - 60) } action: { toolbarRoom.fit = $0 }
     }
 
     @ViewBuilder private var contentsPane: some View {
@@ -690,9 +723,9 @@ struct WorkspaceView: View {
                 if store.scope != .trash {
                     contentsToggle
                     Menu {
-                        focusToggle
-                        typewriterToggle
-                        widthPicker
+                        ParagraphFocusToggle(preferences: preferences)
+                        TypewriterToggle(preferences: preferences)
+                        WritingWidthPicker(preferences: preferences)
                     } label: {
                         Lucide.label("More", "ellipsis")
                     }
@@ -708,60 +741,23 @@ struct WorkspaceView: View {
             if #available(macOS 26, iOS 26, *) {
                 ToolbarSpacer(.flexible, placement: .primaryAction)
             }
-            if store.scope != .trash {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Menu { widthPicker } label: { Lucide.label("Writing Width", "ruler-dimension-line") }
-                        .menuIndicator(.hidden)
-                        .help("Writing Width")
-                        .accessibilityValue(preferences.width.rawValue)
-                    focusToggle
-                    typewriterToggle
-                }
-                separator
+            NoteToolbar(preferences: preferences, finder: finder, room: toolbarRoom, showsNoteTools: store.scope != .trash) {
+                searchMenu
             }
-            ToolbarItem(placement: .primaryAction) { searchMenu }
             #if os(iOS)
             if store.scope != .trash {
-                separator
+                if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
                 ToolbarItem(placement: .primaryAction) { contentsToggle }
             }
             #endif
         }
     }
 
-    /// Gives the items on each side their own glass.
-    @ToolbarContentBuilder private var separator: some ToolbarContent {
-        if #available(macOS 26, iOS 26, *) {
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-        }
-    }
-
-    private var focusToggle: some View {
-        Toggle(isOn: $preferences.dimsParagraphs) { Lucide.label("Paragraph Focus", "focus") }
-            .help("Paragraph Focus")
-    }
-
-    private var typewriterToggle: some View {
-        Toggle(isOn: $preferences.typewriterMode) {
-            Label { Text("Typewriter Mode") } icon: { TypewriterIcon.image }
-        }
-        .help("Typewriter Mode")
-    }
-
     private var contentsToggle: some View {
-        Toggle(isOn: showsContents) { Lucide.label("Table of Contents", "panel-right") }
+        Toggle(isOn: showsContents) { Lucide.label("Table of Contents", "table-of-contents") }
             .disabled(store.selectedNote == nil)
             .keyboardShortcut(WritingShortcut.contents.keyboardShortcut)
             .help("Table of Contents")
-    }
-
-    private var widthPicker: some View {
-        Picker("Writing Width", selection: $preferences.width) {
-            ForEach(WritingWidth.allCases) { width in
-                Text(width.rawValue).tag(width)
-            }
-        }
-        .pickerStyle(.inline)
     }
 
     private var searchMenu: some View {
@@ -956,6 +952,12 @@ private struct BrowserColors: ViewModifier {
     }
 }
 
+/// When the user last opened the table of contents. Not observed, because nothing on screen shows it.
+@MainActor
+private final class ContentsOpening {
+    var date: Date?
+}
+
 /// Keeps the outline of the note on screen, so the editor and the table of contents share it.
 @MainActor
 private final class NoteOutlines {
@@ -969,38 +971,6 @@ private final class NoteOutlines {
     }
 }
 
-
-private struct TypewriterIcon: Shape {
-    static var image: Image {
-        Image(size: CGSize(width: 16, height: 16)) { context in
-            let path = TypewriterIcon().path(in: CGRect(x: 0, y: 0, width: 16, height: 16))
-            context.stroke(path, with: .color(.black), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
-        }
-        .renderingMode(.template)
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let scale = min(rect.width, rect.height) / 18
-        let transform = CGAffineTransform(scaleX: scale, y: scale)
-            .concatenating(CGAffineTransform(translationX: rect.midX - 9 * scale, y: rect.midY - 9 * scale))
-        var path = Path()
-        path.move(to: CGPoint(x: 5, y: 7))
-        path.addLine(to: CGPoint(x: 5, y: 1.5))
-        path.addLine(to: CGPoint(x: 13, y: 1.5))
-        path.addLine(to: CGPoint(x: 13, y: 7))
-        path.move(to: CGPoint(x: 7, y: 4))
-        path.addLine(to: CGPoint(x: 11, y: 4))
-        path.addRoundedRect(in: CGRect(x: 1.5, y: 7, width: 15, height: 9.5), cornerSize: CGSize(width: 2, height: 2))
-        for x in [5, 9, 13] {
-            path.move(to: CGPoint(x: Double(x), y: 10.5))
-            path.addLine(to: CGPoint(x: Double(x) + 0.6, y: 10.5))
-        }
-        path.move(to: CGPoint(x: 6, y: 13.5))
-        path.addLine(to: CGPoint(x: 12, y: 13.5))
-        return path.applying(transform)
-    }
-}
-
 // MARK: - Sidebar visibility
 
 // These views read the sidebar preferences themselves. If the workspace read them, hiding the sidebars would update every
@@ -1010,12 +980,13 @@ private struct TypewriterIcon: Shape {
 private struct ContentsRoomReader: View {
     let preferences: EditorPreferences
     let width: CGFloat
-    let allowsLibrary: Bool
     let onChange: (Bool) -> Void
 
     private var hasRoom: Bool {
         guard preferences.showsSidebar else { return width >= 580 }
-        let library = preferences.showsLibrarySidebar && allowsLibrary ? preferences.librarySidebarWidth : 0
+        // Counts a library that is only hidden because the window is narrow. Otherwise the table of contents would take its
+        // place the moment it closes.
+        let library = preferences.showsLibrarySidebar ? preferences.librarySidebarWidth : 0
         return width >= 580 + preferences.noteListSidebarWidth + library
     }
 
