@@ -71,7 +71,7 @@ struct NoteOrganization: Codable {
         return true
     }
 
-    /// Removes the folder and those nested in it, and returns all of them. Their notes become unfiled.
+    /// Removes the folder and those nested in it, and returns all of them. Their notes move to the inbox.
     mutating func removeFolder(_ id: UUID) -> Set<UUID> {
         guard folders.contains(where: { $0.id == id }) else { return [] }
         var removed: Set<UUID> = [id]

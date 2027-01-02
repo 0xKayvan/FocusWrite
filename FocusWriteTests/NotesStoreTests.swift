@@ -156,7 +156,7 @@ struct NotesStoreTests {
         store.deleteFolder(work)
         #expect(store.folders.isEmpty)
         #expect(store.folderID(for: id) == nil)
-        #expect(store.scope == .unfiled)
+        #expect(store.scope == .inbox)
     }
 
     @Test func folderNamesAreChecked() throws {

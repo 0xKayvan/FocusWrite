@@ -63,7 +63,7 @@ final class NotesStore {
         switch scope {
         case .all: "All Notes"
         case .daily: "Daily Notes"
-        case .unfiled: "Unfiled"
+        case .inbox: "Inbox"
         case .folder(let id): folders.first { $0.id == id }?.name ?? "Folder"
         case .tag(let tag): tag.label
         case .archive: "Archive"
@@ -236,7 +236,7 @@ final class NotesStore {
                 organizationNeedsSave = true
             case .daily, .archive, .trash:
                 scope = .all
-            case .all, .unfiled:
+            case .all, .inbox:
                 break
             }
         }
@@ -465,7 +465,7 @@ final class NotesStore {
     func deleteFolder(_ id: UUID) {
         let removed = organization.removeFolder(id)
         guard !removed.isEmpty else { return }
-        if case .folder(let selected) = scope, removed.contains(selected) { browse(.unfiled) }
+        if case .folder(let selected) = scope, removed.contains(selected) { browse(.inbox) }
         saveOrganization()
     }
 
@@ -477,7 +477,7 @@ final class NotesStore {
               folderID(for: id) != folder else { return false }
         organization.placements[id] = folder
         if selectedID == id, !includes(id) {
-            scope = folder.map(NoteScope.folder) ?? (dailyNoteDay(for: id) == nil ? .unfiled : .daily)
+            scope = folder.map(NoteScope.folder) ?? (dailyNoteDay(for: id) == nil ? .inbox : .daily)
         }
         saveOrganization()
         return true
@@ -536,7 +536,7 @@ final class NotesStore {
         switch (scope, status(for: id)) {
         case (.all, .active), (.archive, .archived), (.trash, .trashed): true
         case (.daily, .active): dailyNoteDay(for: id) != nil
-        case (.unfiled, .active): folderID(for: id) == nil && dailyNoteDay(for: id) == nil
+        case (.inbox, .active): folderID(for: id) == nil && dailyNoteDay(for: id) == nil
         case (.folder(let folder), .active): folderID(for: id) == folder
         case (.tag(let tag), .active): tags(for: id).contains(where: tag.includes)
         default: false

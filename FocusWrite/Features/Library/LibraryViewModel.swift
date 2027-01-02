@@ -50,8 +50,8 @@ final class LibraryViewModel {
 
     func removalMessage(for folder: NoteFolder) -> String {
         store.folders.contains { $0.parentID == folder.id }
-            ? "\(folder.name) and its subfolders will be removed. Their notes will move to Unfiled."
-            : "Notes in \(folder.name) will move to Unfiled."
+            ? "\(folder.name) and its subfolders will be removed. Their notes will move to Inbox."
+            : "Notes in \(folder.name) will move to Inbox."
     }
 
     func setColor(_ color: SidebarIconColor?, for folder: NoteFolder) { store.setIconColor(color, forFolder: folder.id) }

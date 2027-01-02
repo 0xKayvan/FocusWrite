@@ -52,7 +52,7 @@ struct LibraryView<Settings: View>: View {
                 .help("New Folder")
                 .accessibilityLabel("New Folder")
             }
-            scopeButton("Unfiled", icon: "inbox", scope: .unfiled)
+            scopeButton("Inbox", icon: "inbox", scope: .inbox)
                 .modifier(FolderNoteDrop(model: model, folderID: nil, palette: palette))
 
             let folders = model.folders

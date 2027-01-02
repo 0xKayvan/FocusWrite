@@ -53,7 +53,7 @@ struct NoteMenu: View {
             Button {
                 store.moveNote(note.id, to: nil)
             } label: {
-                Lucide.label(store.dailyNoteDay(for: note.id) == nil ? "Unfiled" : "No Folder", current == nil ? "check" : "inbox")
+                Lucide.label(store.dailyNoteDay(for: note.id) == nil ? "Inbox" : "No Folder", current == nil ? "check" : "inbox")
             }
             ForEach(store.folders) { folder in
                 Button {
